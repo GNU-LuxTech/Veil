@@ -2,6 +2,8 @@
 // Official source: https://github.com/GNU-LuxTech/Veil
 
 /*
+Veil is an E2EE P2P messaging application built for privacy-conscious users who value security and simplicity.
+
 Copyright (c) 2026 GNU-LuxTech. All rights reserved.
 
 This program is free software: you can redistribute it and/or modify
@@ -13,6 +15,10 @@ This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 */
 
 package main

@@ -26,7 +26,7 @@ This is not a limitation — it is a deliberate architectural philosophy.
 ## Core Principles
 
 | Principle | What It Means in Practice |
-|---|---|
+| --- | --- |
 | **Zero persistence** | Messages exist only in RAM. No logs, no database, no disk writes. |
 | **Zero identity** | No phone number, no email, no username registry. Your keypair is your identity. |
 | **Zero servers** | No central infrastructure. Tor handles routing. |
@@ -128,7 +128,7 @@ veil --listen --auto-accept @alice # whitelist a known address
 ## Why Tor Onion Services?
 
 | Problem | Standard P2P | Veil (Tor Onion) |
-|---|---|---|
+| --- | --- | --- |
 | NAT traversal | STUN/TURN servers required | Tor handles routing natively |
 | IP anonymity | IP exposed to peer | Neither peer sees the other's IP |
 | Address stability | IP changes constantly | Onion address is permanent |
@@ -140,7 +140,7 @@ veil --listen --auto-accept @alice # whitelist a known address
 ## Tech Stack
 
 | Layer | Technology | Rationale |
-|---|---|---|
+| --- | --- | --- |
 | **Language** | Go | Native Tor support via `bine`, strong concurrency |
 | **Tor integration** | `bine` (Go Tor controller) | Embeds Tor directly — no external Tor install required |
 | **Onion services** | Tor v3 (Ed25519) | Self-authenticating, NAT-transparent addresses |
@@ -210,6 +210,7 @@ and **intellectual property protection** (required for sustainability).
 - [x] Contact alias system (local nickname → onion address mapping)
 - [x] `--auto-accept` whitelist for trusted addresses
 - [x] `--help` flag with styled usage output
+- [x] `--change-passphrase` flag to change master passphrase without resetting identity key
 
 ### Phase 4 — Hardening
 
