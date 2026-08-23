@@ -214,7 +214,8 @@ and **intellectual property protection** (required for sustainability).
 
 ### Phase 4 — Hardening
 
-- [ ] Peer identity verification (SAS / Short Authentication String fingerprinting & out-of-band verification) #gotta use NATO alphabet and numbers
+- [x] Peer identity verification (SAS / Short Authentication String fingerprinting with NATO alphabet & digits)
+- [x] Trust-on-First-Use (TOFU) key pinning & key mismatch detection warning
 - [ ] Anti cold boot attack /panic command ram wipe
 - [ ] Traffic padding (resist timing analysis)
 - [ ] Canary mode (detect if binary has been tampered)

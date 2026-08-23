@@ -31,6 +31,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	_ "embed"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"flag"
@@ -91,6 +92,8 @@ const (
 	StateFatalError
 	StateCreatePassphrase
 	StateEnterPassphrase
+	StateChangePassphrase
+	StateKeyMismatchWarning
 )
 
 // -------------------------------------------------------------------------------------
@@ -106,12 +109,25 @@ func (i menuItem) FilterValue() string { return string(i) }
 
 // contactItem is used for the contacts list in the join screen.
 type contactItem struct {
-	name    string
-	address string
+	name     string
+	address  string
+	verified bool
 }
 
-func (i contactItem) Title() string       { return i.name }
-func (i contactItem) Description() string { return i.address + ".onion" }
+func (i contactItem) Title() string {
+	if i.verified {
+		return "✓ " + i.name
+	}
+	return i.name
+}
+
+func (i contactItem) Description() string {
+	if i.verified {
+		return i.address + ".onion  (verified)"
+	}
+	return i.address + ".onion  (unverified)"
+}
+
 func (i contactItem) FilterValue() string { return i.name }
 
 // Message type headers
@@ -152,14 +168,20 @@ type fileProgressMsg struct {
 type torStartedMsg struct{ tor *tor.Tor }
 type onionCreatedMsg struct{ onion *tor.OnionService }
 type incomingConnectionMsg struct {
-	conn        net.Conn
-	aead        cipher.AEAD
-	peerAddress string
+	conn           net.Conn
+	aead           cipher.AEAD
+	peerAddress    string
+	sasCode        string
+	hexFingerprint string
+	peerPubB64     string
 }
 type connectedMsg struct {
-	conn        net.Conn
-	aead        cipher.AEAD
-	peerAddress string
+	conn           net.Conn
+	aead           cipher.AEAD
+	peerAddress    string
+	sasCode        string
+	hexFingerprint string
+	peerPubB64     string
 }
 type fatalErrorMsg struct {
 	err     error
@@ -191,13 +213,21 @@ type uiModel struct {
 	onion       *tor.OnionService
 	conn        net.Conn
 	aead        cipher.AEAD
-	peerAddress string
-	peerNick    string // nickname if peer is a saved contact
-	chatSub     chatStream
+	peerAddress          string
+	peerNick             string // nickname if peer is a saved contact
+	peerPubB64           string // base64 Ed25519 pubkey from current session handshake
+	peerVerified         bool   // whether current peer identity is verified against pinned pubkey
+	keyMismatchDetected  bool   // true if peer pubkey differs from pinned contact key
+	sasCode              string // 4-token NATO SAS (e.g. ALPHA - BRAVO - 7 - FOXTROT)
+	hexFingerprint       string // 8-char hex fingerprint (e.g. 4A8F-9C12)
+	showSASModal         bool   // true when interactive SAS modal overlay is active
+	sasPromptSaveContact bool   // true when prompting for nickname after SAS confirmation
+	sasNickInput         textinput.Model
+	chatSub              chatStream
 
 	// Contacts
-	contacts          map[string]string // name → address
-	joinFocusList     bool              // true = navigating contacts, false = typing address
+	contacts          map[string]Contact // name → Contact
+	joinFocusList     bool               // true = navigating contacts, false = typing address
 	joinSavingContact bool
 	joinNickInput     textinput.Model
 	joinStatusMsg     string
@@ -230,7 +260,7 @@ type uiModel struct {
 	windowHeight int
 }
 
-func initialModel(contacts map[string]string) uiModel {
+func initialModel(contacts map[string]Contact) uiModel {
 	// Main Menu
 	items := []list.Item{menuItem("Host a Chat (Listen)"), menuItem("Join a Chat (Connect)")}
 	l := list.New(items, list.NewDefaultDelegate(), 0, 0)
@@ -283,6 +313,12 @@ func initialModel(contacts map[string]string) uiModel {
 	ni.CharLimit = 32
 	ni.Width = 40
 
+	// Nickname Input (for SAS verification flow)
+	sni := textinput.New()
+	sni.Placeholder = "Enter contact nickname..."
+	sni.CharLimit = 32
+	sni.Width = 35
+
 	return uiModel{
 		state:           StateMainMenu,
 		contacts:        contacts,
@@ -292,6 +328,7 @@ func initialModel(contacts map[string]string) uiModel {
 		spinner:         s,
 		textinput:       ti,
 		joinNickInput:   ni,
+		sasNickInput:    sni,
 		textarea:        ta,
 		viewport:        vp,
 		messages:        []string{},
@@ -299,7 +336,7 @@ func initialModel(contacts map[string]string) uiModel {
 }
 
 // buildContactsList creates a list.Model from the current contacts map for the join screen.
-func buildContactsList(contacts map[string]string, w, h int) list.Model {
+func buildContactsList(contacts map[string]Contact, w, h int) list.Model {
 	names := make([]string, 0, len(contacts))
 	for name := range contacts {
 		names = append(names, name)
@@ -308,7 +345,8 @@ func buildContactsList(contacts map[string]string, w, h int) list.Model {
 
 	items := make([]list.Item, 0, len(names))
 	for _, name := range names {
-		items = append(items, contactItem{name: name, address: contacts[name]})
+		c := contacts[name]
+		items = append(items, contactItem{name: c.Name, address: c.Address, verified: c.Verified})
 	}
 
 	cl := list.New(items, list.NewDefaultDelegate(), w, h)
@@ -510,10 +548,10 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.joinStatusMsg = "Nickname cannot be empty."
 					} else if addr == "" {
 						m.joinStatusMsg = "Address cannot be empty."
-					} else if err := AddContact(nick, addr); err != nil {
+					} else if err := AddContact(nick, addr, "", false); err != nil {
 						m.joinStatusMsg = "Error: " + err.Error()
 					} else {
-						m.contacts[strings.ToLower(nick)] = addr
+						m.contacts[strings.ToLower(nick)] = Contact{Name: nick, Address: addr, Verified: false}
 						contactsH := m.windowHeight/2 - 4
 						if contactsH < 3 {
 							contactsH = 3
@@ -632,26 +670,69 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.conn = msg.conn
 			m.aead = msg.aead
 			m.peerAddress = msg.peerAddress
-			m.peerNick = LookupNickname(m.contacts, msg.peerAddress)
+			m.sasCode = msg.sasCode
+			m.hexFingerprint = msg.hexFingerprint
+			m.peerPubB64 = msg.peerPubB64
+			m.keyMismatchDetected = false
+			m.peerVerified = false
+
+			// Check if incoming peer matches a contact
+			if c := LookupContact(m.contacts, m.peerAddress); c != nil {
+				m.peerNick = c.Name
+				if c.PubKey != "" && c.PubKey != m.peerPubB64 {
+					m.keyMismatchDetected = true
+					m.state = StateKeyMismatchWarning
+					return m, nil
+				}
+				if c.Verified && (c.PubKey == "" || c.PubKey == m.peerPubB64) {
+					m.peerVerified = true
+				}
+			}
+
 			if m.autoAccept && m.peerNick != "" {
-				m.conn.Write([]byte{0x01})
 				m.state = StateChat
-				m.messages = []string{}
-				m.viewport.SetContent(infoStyle.Render("Auto-accepted connection from " + m.peerDisplayName() + "."))
+				m.appendSystem(fmt.Sprintf("Auto-accepted connection from %s (%s.onion)", m.peerNick, m.peerAddress))
+				if m.peerVerified {
+					m.appendSystem(cmdStyle.Render("✓ Peer identity: VERIFIED"))
+				} else {
+					m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
+				}
 				m.chatSub = startReader(m.conn, m.aead)
 				return m, tea.Batch(cmd, waitForChatMsg(m.chatSub), textarea.Blink)
 			}
 			m.state = StatePrompt
-			return m, cmd
+			return m, nil
 
 		case connectedMsg:
 			m.conn = msg.conn
 			m.aead = msg.aead
 			m.peerAddress = msg.peerAddress
-			m.peerNick = LookupNickname(m.contacts, msg.peerAddress)
+			m.sasCode = msg.sasCode
+			m.hexFingerprint = msg.hexFingerprint
+			m.peerPubB64 = msg.peerPubB64
+			m.keyMismatchDetected = false
+			m.peerVerified = false
+
+			// Check if connected peer is in contacts
+			if c := LookupContact(m.contacts, m.peerAddress); c != nil {
+				m.peerNick = c.Name
+				if c.PubKey != "" && c.PubKey != m.peerPubB64 {
+					m.keyMismatchDetected = true
+					m.state = StateKeyMismatchWarning
+					return m, nil
+				}
+				if c.Verified && (c.PubKey == "" || c.PubKey == m.peerPubB64) {
+					m.peerVerified = true
+				}
+			}
+
 			m.state = StateChat
-			m.messages = []string{}
-			m.viewport.SetContent(infoStyle.Render("E2EE session established with " + m.peerDisplayName() + ". Type /add <name> to save this contact."))
+			m.appendSystem("Connected to " + m.peerAddress + ".onion")
+			if m.peerVerified {
+				m.appendSystem(cmdStyle.Render("✓ Session established. Peer identity: VERIFIED"))
+			} else {
+				m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
+			}
 			m.chatSub = startReader(m.conn, m.aead)
 			return m, tea.Batch(cmd, waitForChatMsg(m.chatSub), textarea.Blink)
 
@@ -686,6 +767,78 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	// ── CHAT ────────────────────────────────────────────────────────────────────
 	case StateChat:
+		// ── Interactive SAS Modal Overlay Controls ────────────────────
+		if m.showSASModal {
+			if m.sasPromptSaveContact {
+				m.sasNickInput, _ = m.sasNickInput.Update(msg)
+				if msg, ok := msg.(tea.KeyMsg); ok {
+					switch msg.Type {
+					case tea.KeyEsc:
+						m.showSASModal = false
+						m.sasPromptSaveContact = false
+						m.sasNickInput.SetValue("")
+						m.appendSystem(cmdStyle.Render("✓ SAS Identity Verified! Session is secure against MitM attacks."))
+						m.viewport.SetContent(strings.Join(m.messages, "\n"))
+						m.viewport.GotoBottom()
+						return m, nil
+
+					case tea.KeyEnter:
+						nick := strings.TrimSpace(m.sasNickInput.Value())
+						if nick != "" {
+							if err := AddContact(nick, m.peerAddress, m.peerPubB64, true); err != nil {
+								m.appendSystem("Error saving contact: " + err.Error())
+							} else {
+								m.contacts[strings.ToLower(nick)] = Contact{Name: nick, Address: m.peerAddress, PubKey: m.peerPubB64, Verified: true}
+								m.peerNick = nick
+								m.peerVerified = true
+								m.appendSystem(cmdStyle.Render("✓ Verified contact saved: \"" + nick + "\" → " + m.peerAddress + ".onion"))
+							}
+						}
+						m.showSASModal = false
+						m.sasPromptSaveContact = false
+						m.sasNickInput.SetValue("")
+						m.appendSystem(cmdStyle.Render("✓ SAS Identity Verified! Session is secure against MitM attacks."))
+						m.viewport.SetContent(strings.Join(m.messages, "\n"))
+						m.viewport.GotoBottom()
+						return m, nil
+					}
+				}
+				return m, nil
+			}
+
+			if msg, ok := msg.(tea.KeyMsg); ok {
+				switch msg.String() {
+				case "esc", "q", "n", "N":
+					m.showSASModal = false
+					m.sasPromptSaveContact = false
+					m.appendSystem(infoStyle.Render("SAS verification modal dismissed."))
+					m.viewport.SetContent(strings.Join(m.messages, "\n"))
+					m.viewport.GotoBottom()
+					return m, nil
+				case "enter", "y", "Y":
+					// Pin key and update contact if existing contact
+					if m.peerNick != "" {
+						AddContact(m.peerNick, m.peerAddress, m.peerPubB64, true)
+						m.contacts[strings.ToLower(m.peerNick)] = Contact{Name: m.peerNick, Address: m.peerAddress, PubKey: m.peerPubB64, Verified: true}
+						m.peerVerified = true
+					}
+					// If peer is not already a saved contact, prompt for a nickname
+					if m.peerNick == "" {
+						m.sasPromptSaveContact = true
+						m.sasNickInput.SetValue("")
+						m.sasNickInput.Focus()
+						return m, textinput.Blink
+					}
+					m.showSASModal = false
+					m.appendSystem(cmdStyle.Render("✓ SAS Identity Verified! Session is secure against MitM attacks."))
+					m.viewport.SetContent(strings.Join(m.messages, "\n"))
+					m.viewport.GotoBottom()
+					return m, nil
+				}
+			}
+			return m, nil
+		}
+
 		var (
 			tiCmd tea.Cmd
 			vpCmd tea.Cmd
@@ -706,6 +859,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if content == "/help" {
 					helpText := "Available Chat Commands:\n" +
 						"  /help          Show this help message\n" +
+						"  /sas           Display NATO Short Authentication String (SAS)\n" +
+						"  /verify        Display NATO SAS & fingerprint verification instructions\n" +
 						"  /add <name>    Save current peer to contacts\n" +
 						"  /remove <name> Remove a contact by nickname\n" +
 						"  /send <path>   Transfer a file to active peer\n" +
@@ -717,14 +872,19 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, tea.Batch(tiCmd, vpCmd)
 				}
 
+				if content == "/sas" || content == "/verify" {
+					m.showSASModal = true
+					return m, tea.Batch(tiCmd, vpCmd)
+				}
+
 				if strings.HasPrefix(content, "/add ") {
 					nickname := strings.TrimSpace(strings.TrimPrefix(content, "/add "))
 					if nickname == "" {
 						m.appendSystem("Usage: /add <nickname>")
-					} else if err := AddContact(nickname, m.peerAddress); err != nil {
+					} else if err := AddContact(nickname, m.peerAddress, m.peerPubB64, m.peerVerified); err != nil {
 						m.appendSystem("Error saving contact: " + err.Error())
 					} else {
-						m.contacts[strings.ToLower(nickname)] = m.peerAddress
+						m.contacts[strings.ToLower(nickname)] = Contact{Name: nickname, Address: m.peerAddress, PubKey: m.peerPubB64, Verified: m.peerVerified}
 						m.peerNick = nickname
 						m.appendSystem(cmdStyle.Render("✓ Contact saved: \"" + nickname + "\" → " + m.peerAddress + ".onion"))
 					}
@@ -952,6 +1112,28 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(tiCmd, vpCmd)
 
+	// ── KEY MISMATCH WARNING ──────────────────────────────────────────────────
+	case StateKeyMismatchWarning:
+		if msg, ok := msg.(tea.KeyMsg); ok {
+			switch msg.String() {
+			case "n", "N", "esc":
+				if m.conn != nil {
+					m.conn.Close()
+					m.conn = nil
+				}
+				m.state = StateMainMenu
+				return m, nil
+			case "y", "Y", "enter":
+				m.peerVerified = false
+				m.state = StateChat
+				m.appendSystem(errorStyle.Render("⚠ CONTINUED UNVERIFIED AFTER KEY MISMATCH WARNING!"))
+				m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
+				m.chatSub = startReader(m.conn, m.aead)
+				return m, tea.Batch(waitForChatMsg(m.chatSub), textarea.Blink)
+			}
+		}
+		return m, nil
+
 	// ── FATAL ERROR ─────────────────────────────────────────────────────────────
 	case StateFatalError:
 		if msg, ok := msg.(tea.KeyMsg); ok && msg.Type == tea.KeyEsc {
@@ -1065,17 +1247,83 @@ func (m uiModel) View() string {
 	case StateChat:
 		peerLabel := m.peerAddress + ".onion"
 		if m.peerNick != "" {
-			peerLabel = m.peerNick + " (" + m.peerAddress + ".onion)"
+			badge := " (unverified)"
+			if m.peerVerified {
+				badge = " [✓ VERIFIED]"
+			}
+			peerLabel = m.peerNick + badge + " (" + m.peerAddress + ".onion)"
 		}
 		header := titleStyle.Render("Veil  |  " + peerLabel)
-		return fmt.Sprintf("%s\n%s\n\n%s", header, m.viewport.View(), m.textarea.View())
+		chatView := fmt.Sprintf("%s\n%s\n\n%s", header, m.viewport.View(), m.textarea.View())
 
-	case StateFatalError:
-		return fmt.Sprintf(
-			"\n  %s\n  %s\n\n  [Esc] return to menu",
-			errorStyle.Render("[FATAL ERROR]"),
-			m.fatalError,
+		if m.showSASModal {
+			var modalContent string
+			if m.sasPromptSaveContact {
+				modalContent = fmt.Sprintf(
+					"%s\n\n"+
+						"  ✓ Address Verified Successfully!\n\n"+
+						"  Address:  %s.onion\n"+
+						"  Nickname: %s\n\n"+
+						"  [Enter] Save to Contacts   •   [Esc] Skip",
+					titleStyle.Render(" SAVE VERIFIED CONTACT "),
+					m.peerAddress,
+					m.sasNickInput.View(),
+				)
+			} else {
+				modalContent = fmt.Sprintf(
+					"%s\n\n"+
+						"  NATO Code:   %s\n"+
+						"  Fingerprint: %s\n\n"+
+						"%s\n\n"+
+						"  [Enter / Y] Confirm Verified   •   [Esc / N] Dismiss",
+					titleStyle.Render(" PEER IDENTITY VERIFICATION (SAS) "),
+					promptStyle.Render(m.sasCode),
+					cmdStyle.Render(m.hexFingerprint),
+					infoStyle.Render("Compare these words out-of-band (voice call / in person).\nIf they match on both devices, your session is secure."),
+				)
+			}
+
+			modalBox := focusedStyle.Copy().
+				Width(58).
+				Padding(1, 2).
+				Render(modalContent)
+
+			return lipgloss.Place(
+				m.windowWidth,
+				m.windowHeight,
+				lipgloss.Center,
+				lipgloss.Center,
+				modalBox,
+				lipgloss.WithWhitespaceChars(" "),
+				lipgloss.WithWhitespaceForeground(lipgloss.Color("236")),
+			)
+		}
+
+		return chatView
+
+	case StateKeyMismatchWarning:
+		name := m.peerNick
+		if name == "" {
+			name = m.peerAddress + ".onion"
+		}
+		warningText := fmt.Sprintf(
+			"  %s\n\n"+
+				"  Connecting to %s (%s.onion)...\n"+
+				"  Performing key handshake...\n\n"+
+				"  %s\n"+
+				"  This could mean %s reinstalled Veil or lost their key —\n"+
+				"  or someone else is impersonating their onion address.\n\n"+
+				"  New NATO Code:  %s\n"+
+				"  Fingerprint:   %s\n\n"+
+				"  Proceed anyway? [y/N] (Session will be UNVERIFIED)",
+			titleStyle.Render(" VEIL SECURITY WARNING "),
+			name, m.peerAddress,
+			errorStyle.Render("⚠⚠⚠ WARNING: Peer identity does NOT match previously pinned key!"),
+			name,
+			promptStyle.Render(m.sasCode),
+			cmdStyle.Render(m.hexFingerprint),
 		)
+		return "\n" + warningText
 	}
 	return ""
 }
@@ -1126,12 +1374,12 @@ func acceptConnectionCmd(onion *tor.OnionService, privateKey ed25519.PrivateKey)
 		if err != nil {
 			return fatalErrorMsg{err: err, context: "Failed to accept connection"}
 		}
-		peerAddress, aead, err := performHandshake(conn, true, privateKey)
+		peerAddress, aead, sasCode, hexFingerprint, peerPubB64, err := performHandshake(conn, true, privateKey)
 		if err != nil {
 			conn.Close()
 			return fatalErrorMsg{err: err, context: "Handshake failed"}
 		}
-		return incomingConnectionMsg{conn: conn, aead: aead, peerAddress: peerAddress}
+		return incomingConnectionMsg{conn: conn, aead: aead, peerAddress: peerAddress, sasCode: sasCode, hexFingerprint: hexFingerprint, peerPubB64: peerPubB64}
 	}
 }
 
@@ -1147,7 +1395,7 @@ func dialPeerCmd(t *tor.Tor, targetAddress string, privateKey ed25519.PrivateKey
 		if err != nil {
 			return fatalErrorMsg{err: err, context: "Connection failed"}
 		}
-		peerAddress, aead, err := performHandshake(conn, false, privateKey)
+		peerAddress, aead, sasCode, hexFingerprint, peerPubB64, err := performHandshake(conn, false, privateKey)
 		if err != nil {
 			conn.Close()
 			return fatalErrorMsg{err: err, context: "Handshake failed"}
@@ -1168,7 +1416,7 @@ func dialPeerCmd(t *tor.Tor, targetAddress string, privateKey ed25519.PrivateKey
 			conn.Close()
 			return fatalErrorMsg{err: fmt.Errorf("connection rejected by peer"), context: "Peer rejected connection"}
 		}
-		return connectedMsg{conn: conn, aead: aead, peerAddress: peerAddress}
+		return connectedMsg{conn: conn, aead: aead, peerAddress: peerAddress, sasCode: sasCode, hexFingerprint: hexFingerprint, peerPubB64: peerPubB64}
 	}
 }
 
@@ -1407,6 +1655,7 @@ func main() {
 		fmt.Println("  --help, -h             Show this help menu\n")
 		fmt.Println(infoStyle.Render("IN-CHAT COMMANDS:"))
 		fmt.Println("  /help                  Show in-session help menu")
+		fmt.Println("  /sas, /verify          Display NATO SAS verification code & fingerprint")
 		fmt.Println("  /add <name>            Save current peer to contacts")
 		fmt.Println("  /remove <name>         Remove a contact by nickname")
 		fmt.Println("  /send <path>           Transfer a file to the active peer")
@@ -1420,7 +1669,7 @@ func main() {
 	contacts, err := LoadContacts()
 	if err != nil {
 		fmt.Println("warning: could not load contacts:", err)
-		contacts = map[string]string{}
+		contacts = map[string]Contact{}
 	}
 
 	m := initialModel(contacts)
@@ -1489,10 +1738,10 @@ func extractTor(isListener bool) string {
 	return exePath
 }
 
-func performHandshake(conn net.Conn, isServer bool, myIdentity ed25519.PrivateKey) (string, cipher.AEAD, error) {
+func performHandshake(conn net.Conn, isServer bool, myIdentity ed25519.PrivateKey) (string, cipher.AEAD, string, string, string, error) {
 	priv, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
-		return "", nil, fmt.Errorf("failed to generate ecdh key: %w", err)
+		return "", nil, "", "", "", fmt.Errorf("failed to generate ecdh key: %w", err)
 	}
 	pub := priv.PublicKey().Bytes()
 	myEdPub := myIdentity.Public().(ed25519.PublicKey)
@@ -1504,17 +1753,17 @@ func performHandshake(conn net.Conn, isServer bool, myIdentity ed25519.PrivateKe
 
 	if isServer {
 		if _, err := io.ReadFull(conn, peerPayload); err != nil {
-			return "", nil, fmt.Errorf("failed to read peer payload: %w", err)
+			return "", nil, "", "", "", fmt.Errorf("failed to read peer payload: %w", err)
 		}
 		if _, err := conn.Write(payload); err != nil {
-			return "", nil, fmt.Errorf("failed to send payload: %w", err)
+			return "", nil, "", "", "", fmt.Errorf("failed to send payload: %w", err)
 		}
 	} else {
 		if _, err := conn.Write(payload); err != nil {
-			return "", nil, fmt.Errorf("failed to send payload: %w", err)
+			return "", nil, "", "", "", fmt.Errorf("failed to send payload: %w", err)
 		}
 		if _, err := io.ReadFull(conn, peerPayload); err != nil {
-			return "", nil, fmt.Errorf("failed to read peer payload: %w", err)
+			return "", nil, "", "", "", fmt.Errorf("failed to read peer payload: %w", err)
 		}
 	}
 
@@ -1523,23 +1772,25 @@ func performHandshake(conn net.Conn, isServer bool, myIdentity ed25519.PrivateKe
 	peerSig := peerPayload[64:128]
 
 	if !ed25519.Verify(ed25519.PublicKey(peerEdPub), peerX25519Pub, peerSig) {
-		return "", nil, fmt.Errorf("invalid identity signature from peer")
+		return "", nil, "", "", "", fmt.Errorf("invalid identity signature from peer")
 	}
 	peerKey, err := ecdh.X25519().NewPublicKey(peerX25519Pub)
 	if err != nil {
-		return "", nil, fmt.Errorf("invalid peer public key: %w", err)
+		return "", nil, "", "", "", fmt.Errorf("invalid peer public key: %w", err)
 	}
 	secret, err := priv.ECDH(peerKey)
 	if err != nil {
-		return "", nil, fmt.Errorf("ecdh failed: %w", err)
+		return "", nil, "", "", "", fmt.Errorf("ecdh failed: %w", err)
 	}
 	hash := sha256.Sum256(secret)
 	aead, err := chacha20poly1305.NewX(hash[:])
 	if err != nil {
-		return "", nil, fmt.Errorf("failed to create cipher: %w", err)
+		return "", nil, "", "", "", fmt.Errorf("failed to create cipher: %w", err)
 	}
 	peerAddress := torutil.OnionServiceIDFromV3PublicKey(torutil_ed25519.PublicKey(peerEdPub))
-	return peerAddress, aead, nil
+	sasCode, hexFingerprint := generateSAS(myEdPub, ed25519.PublicKey(peerEdPub), secret)
+	peerPubB64 := base64.StdEncoding.EncodeToString(peerEdPub)
+	return peerAddress, aead, sasCode, hexFingerprint, peerPubB64, nil
 }
 
 func identityKeyPath() string {
