@@ -84,7 +84,8 @@ var (
 type appState int
 
 const (
-	StateMainMenu appState = iota
+	StateSplash appState = iota
+	StateMainMenu
 	StateInputAddress
 	StateLoading
 	StatePrompt
@@ -165,6 +166,7 @@ type fileProgressMsg struct {
 // ASYNC MESSAGES
 // -------------------------------------------------------------------------------------
 
+type splashTickMsg struct{}
 type torStartedMsg struct{ tor *tor.Tor }
 type onionCreatedMsg struct{ onion *tor.OnionService }
 type incomingConnectionMsg struct {
@@ -207,12 +209,12 @@ type uiModel struct {
 	state appState
 
 	// Cryptography & Network
-	isServer    bool
-	myIdentity  ed25519.PrivateKey
-	t           *tor.Tor
-	onion       *tor.OnionService
-	conn        net.Conn
-	aead        cipher.AEAD
+	isServer             bool
+	myIdentity           ed25519.PrivateKey
+	t                    *tor.Tor
+	onion                *tor.OnionService
+	conn                 net.Conn
+	aead                 cipher.AEAD
 	peerAddress          string
 	peerNick             string // nickname if peer is a saved contact
 	peerPubB64           string // base64 Ed25519 pubkey from current session handshake
@@ -233,12 +235,18 @@ type uiModel struct {
 	joinStatusMsg     string
 
 	// Passphrase state
-	passphraseInput textinput.Model
-	confirmMode     bool
-	tempPassphrase  string
-	passphraseErr   string
-	burnerMode      bool
-	autoAccept      bool
+	passphraseInput   textinput.Model
+	confirmMode       bool
+	tempPassphrase    string
+	passphraseErr     string
+	changePassStep    int
+	changePassCurrent string
+	changePassNew     string
+	// Flags & Configuration
+	burnerMode bool
+	autoAccept bool
+	quietMode  bool
+	nextState  appState // State to transition to after splash screen finishes
 
 	// File transfer state
 	pendingOffer    *FileOfferPayload
@@ -357,6 +365,11 @@ func buildContactsList(contacts map[string]Contact, w, h int) list.Model {
 }
 
 func (m uiModel) Init() tea.Cmd {
+	if m.state == StateSplash {
+		return tea.Tick(750*time.Millisecond, func(t time.Time) tea.Msg {
+			return splashTickMsg{}
+		})
+	}
 	if m.state == StateLoading {
 		return tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
 	}
@@ -369,6 +382,18 @@ func (m uiModel) Init() tea.Cmd {
 func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Global keybinds & window resize
 	switch msg := msg.(type) {
+	case splashTickMsg:
+		if m.state == StateSplash {
+			m.state = m.nextState
+			if m.state == StateLoading {
+				return m, tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
+			}
+			if m.state == StateCreatePassphrase || m.state == StateEnterPassphrase {
+				return m, textinput.Blink
+			}
+			return m, nil
+		}
+
 	case tea.KeyMsg:
 		if msg.Type == tea.KeyCtrlC {
 			if m.t != nil {
@@ -1165,6 +1190,38 @@ func (m *uiModel) appendSystem(msg string) {
 func (m uiModel) View() string {
 	switch m.state {
 
+	case StateSplash:
+		logoASCII := `
+ ██╗   ██╗███████╗██╗██╗     
+ ██║   ██║██╔════╝██║██║     
+ ██║   ██║█████╗  ██║██║     
+ ╚██╗ ██╔╝██╔══╝  ██║██║     
+  ╚████╔╝ ███████╗██║███████╗
+   ╚═══╝  ╚══════╝╚═╝╚══════╝`
+
+		logoStyle := lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#6124DF")).
+			Bold(true)
+
+		subtitleStyle := lipgloss.NewStyle().
+			Foreground(lipgloss.Color("241")).
+			Italic(true)
+
+		splashBox := lipgloss.JoinVertical(
+			lipgloss.Center,
+			logoStyle.Render(logoASCII),
+			"",
+			subtitleStyle.Render("Ephemeral • Encrypted • Untraced"),
+		)
+
+		return lipgloss.Place(
+			m.windowWidth,
+			m.windowHeight,
+			lipgloss.Center,
+			lipgloss.Center,
+			splashBox,
+		)
+
 	case StateCreatePassphrase:
 		prompt := "Create a master passphrase to secure your local identity:"
 		if m.confirmMode {
@@ -1641,6 +1698,8 @@ func main() {
 	connectFlag := flag.String("connect", "", "Connect to a peer's onion address")
 	burnerMode := flag.Bool("burner-mode", false, "Run in burner mode (random temporary identity)")
 	autoAccept := flag.Bool("auto-accept", false, "Auto-accept connections and file transfers from saved contacts")
+	changePass := flag.Bool("change-passphrase", false, "Change the master passphrase protecting your identity.key")
+	quietFlag := flag.Bool("quiet", false, "Suppress ASCII splash screen on launch")
 
 	flag.Usage = func() {
 		banner := titleStyle.Render(" Veil — Ephemeral Encrypted P2P Messenger ")
@@ -1652,6 +1711,8 @@ func main() {
 		fmt.Println("  --connect <address>    Connect directly to a peer's .onion address")
 		fmt.Println("  --burner-mode          Run with a throwaway keypair (no disk persistence)")
 		fmt.Println("  --auto-accept          Auto-accept connections & files from contacts")
+		fmt.Println("  --change-passphrase    Change the master passphrase on your identity.key")
+		fmt.Println("  --quiet                Suppress ASCII splash screen on launch")
 		fmt.Println("  --help, -h             Show this help menu\n")
 		fmt.Println(infoStyle.Render("IN-CHAT COMMANDS:"))
 		fmt.Println("  /help                  Show in-session help menu")
@@ -1674,11 +1735,13 @@ func main() {
 
 	m := initialModel(contacts)
 	m.autoAccept = *autoAccept
+	m.quietMode = *quietFlag
 
-	// CLI fast-track: bypass the Main Menu if flags are provided
+	// Determine destination state
+	var destState appState = StateMainMenu
 	if *listenFlag {
 		m.isServer = true
-		m.state = StateLoading
+		destState = StateLoading
 		m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
 	} else if *connectFlag != "" {
 		if strings.HasPrefix(*connectFlag, "-") {
@@ -1688,31 +1751,54 @@ func main() {
 		}
 		m.isServer = false
 		m.peerAddress = strings.TrimSuffix(*connectFlag, ".onion")
-		m.state = StateLoading
+		destState = StateLoading
 		m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
 	}
 
 	if *burnerMode {
 		m.burnerMode = true
-		// Generate random temporary identity keypair immediately
 		_, privKey, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			fmt.Println("fatal: failed to generate burner keypair:", err)
 			os.Exit(1)
 		}
 		m.myIdentity = privKey
-		// Bypasses passphrase states, go directly to MainMenu (or StateLoading if CLI flags are active)
 		if !*listenFlag && *connectFlag == "" {
-			m.state = StateMainMenu
+			destState = StateMainMenu
 		}
-	} else {
-		// Standard mode: check if identity.key exists
+	} else if *changePass {
 		keyPath := identityKeyPath()
 		if _, err := os.Stat(keyPath); os.IsNotExist(err) {
-			m.state = StateCreatePassphrase
-		} else {
-			m.state = StateEnterPassphrase
+			fmt.Println("Error: no identity.key found. Run Veil normally to create one first.")
+			os.Exit(1)
 		}
+		destState = StateChangePassphrase
+		m.changePassStep = 0
+		m.passphraseInput.Placeholder = "Current Passphrase"
+	} else if !*listenFlag && *connectFlag == "" {
+		keyPath := identityKeyPath()
+		if _, err := os.Stat(keyPath); os.IsNotExist(err) {
+			destState = StateCreatePassphrase
+		} else {
+			destState = StateEnterPassphrase
+		}
+	} else {
+		// CLI flags (--listen or --connect) provided without --burner-mode:
+		// Check identity key presence and prompt for passphrase if not unlocked
+		keyPath := identityKeyPath()
+		if _, err := os.Stat(keyPath); os.IsNotExist(err) {
+			destState = StateCreatePassphrase
+		} else {
+			destState = StateEnterPassphrase
+		}
+	}
+
+	// Apply splash state unless suppressed by --quiet or CLI fast-track (--listen / --connect)
+	if !*quietFlag && !*listenFlag && *connectFlag == "" {
+		m.state = StateSplash
+		m.nextState = destState
+	} else {
+		m.state = destState
 	}
 
 	p := tea.NewProgram(m, tea.WithAltScreen())
