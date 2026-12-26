@@ -35,8 +35,18 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 10 entries
-> > [!abstract]- `2026-12-26` · **7 entries**
+> [!example]- **Week 4** · 2 days · 11 entries
+> > [!abstract]- `2026-12-26` · **8 entries**
+> > > [!note]- `21:40` — Prepared `v1.0.0-Alpha.4` Release, `Veil_Website` Changelog & Vault Promotion
+> > > - **Category:** Release Engineering / Documentation / Governance
+> > > - **Summary:** Tagged `v1.0.0-Alpha.4` on `a5ebd21`, waited for green `release.yml` Draft Release build (`52005261277`, `18.9 MB`, SHA-256 verified), authored `Veil_Website` changelog + 5-step interactive widget (`alpha4-hardening-pipeline`), bumped homepage references, promoted [[v1.0.0-alpha.4]] in the vault, and archived [[Unreleased (Post v1.0.0-alpha.3)]].
+> > > - **Affected Notes / Files:**
+> > >   - `Active Development/Releases/v1.0.0-alpha.4.md` — Created release note with verified `SHA256SUMS` hash and canonical website link.
+> > >   - `Active Development/Releases/Unreleased (Post v1.0.0-alpha.3).md` — Marked `status: archived` with pointer to [[v1.0.0-alpha.4]].
+> > >   - `Master Hubs & Overview/Project Summary.md` — Registered [[v1.0.0-alpha.4]] in Section 2 tree and Section 5 registry.
+> > >   - `Veil_Website` — Added `v1.0.0-alpha.4.md`, `widgets/alpha4-hardening-pipeline.json`, and updated `Website/index.html` references.
+> > > - **Verification:** Verified `release.yml` asset SHA-256 match, `build-changelog.mjs --check` drift-free output, zero broken WikiLinks, and exact Week/Day counters.
+> > > - **Follow-Ups:** Offline PGP sign `SHA256SUMS` → upload `SHA256SUMS.asc`, commit/push both repos on approval, apply `release-stub.md`, and publish Draft Release.
 > > > [!note]- `20:36` — Synced Docs & Vault Specs for M4 `/panic` & Canary Mode
 > > > - **Category:** Documentation / Governance
 > > > - **Summary:** Updated root and vault `README.md`, [[Project Summary]], [[Cryptography & Identity Architecture]], [[Tor Integration & Verbose Diagnostics]], and [[Important Reminders & Follow-Ups]] for M4's `/panic` (`F12` + `--shred`) RAM wipe and Canary Mode (`canary.sha256` + extracted `tor.exe` integrity check).

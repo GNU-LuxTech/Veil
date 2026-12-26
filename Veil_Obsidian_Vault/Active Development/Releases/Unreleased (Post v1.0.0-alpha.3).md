@@ -3,10 +3,13 @@ authors: [Mattia]
 date: 2026-12-26
 time: "01:45"
 tags: [veil, release, alpha, unreleased, changelog]
-status: draft
+status: archived
 ---
 
-Back to [[Project Summary]]. Related: [[v1.0.0-alpha.3]], [[AGY - Active Development Memory]].
+> [!info] Shipped in [[v1.0.0-alpha.4]]
+> Everything drafted below was released in **`v1.0.0-Alpha.4`** (`2026-12-26`). Kept for historical reference.
+
+Back to [[Project Summary]]. Related: [[v1.0.0-alpha.3]], [[v1.0.0-alpha.4]], [[AGY - Active Development Memory]].
 
 # Unreleased (Post `v1.0.0-alpha.3`)
 

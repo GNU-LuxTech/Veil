@@ -119,6 +119,7 @@ Veil_App/
     │       ├── v1.0.0-alpha.md
     │       ├── v1.0.0-alpha.2.md
     │       ├── v1.0.0-alpha.3.md
+    │       ├── v1.0.0-alpha.4.md
     │       └── Unreleased (Post v1.0.0-alpha.3).md
     └── AGY Governance & Engineering Log/
         ├── AGY - Instructions.md           # Rules 1–10 scoped strictly to GNU-LuxTech/Veil
@@ -237,7 +238,8 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [[v1.0.0-alpha]] — Initial alpha release changelog link.
 - [[v1.0.0-alpha.2]] — Persistent encrypted `identity.key` & `--burner-mode` release notes.
 - [[v1.0.0-alpha.3]] — Contacts menu, `/help`, and `--auto-accept` release notes.
-- [[Unreleased (Post v1.0.0-alpha.3)]] — Draft changelog accumulating changes after `v1.0.0-alpha.3`.
+- [[v1.0.0-alpha.4]] — Phase 4 hardening release notes (`vault.key`, SAS/TOFU, HKDF + padding, `/panic` + clipboard/`Win+V`, Canary Mode, `-v`, CI/CD).
+- [[Unreleased (Post v1.0.0-alpha.3)]] — Archived draft changelog (shipped in [[v1.0.0-alpha.4]]).
 
 ### `AGY Governance & Engineering Log/`
 - [[AGY - Instructions]] — Active Rules 1–10, note template, and dual-log routing specification.
