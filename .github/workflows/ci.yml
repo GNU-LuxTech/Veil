@@ -31,8 +31,10 @@ jobs:
       - name: Build veil.exe
         run: go build -o veil.exe .
 
-      - name: Smoke test --help
-        run: .\veil.exe --help
+      - name: Smoke test --help and --canary-verify
+        run: |
+          .\veil.exe --help
+          .\veil.exe --canary-verify
 
   cross-check-linux:
     name: Cross-Compile Check (Linux -> Windows amd64)
