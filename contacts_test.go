@@ -1,8 +1,8 @@
 package main
 
 import (
+	"bytes"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -16,45 +16,72 @@ func withTempVeilDir(t *testing.T) string {
 	return dir
 }
 
-func TestContactsSaveLoadAddRemoveLookup(t *testing.T) {
+func TestContactsEncryptedCRUDAndNoPlaintextOnDisk(t *testing.T) {
 	dir := withTempVeilDir(t)
+	rootKey := bytes.Repeat([]byte{0x77}, vaultKeySize)
 
-	if err := AddContact("Alice", "abc123.onion", "cHViS2V5", true); err != nil {
-		t.Fatalf("AddContact failed: %v", err)
+	if err := AddContact(rootKey, "Alice", "abc123onion.onion", "cHViS2V5", true); err != nil {
+		t.Fatalf("AddContact Alice failed: %v", err)
 	}
-	if err := AddContact("Bob", "def456", "", false); err != nil {
+	if err := AddContact(rootKey, "Bob", "def456onion", "", false); err != nil {
 		t.Fatalf("AddContact Bob failed: %v", err)
 	}
 
-	contacts, err := LoadContacts()
+	// Verify encrypted contacts.json contains zero plaintext identifiers.
+	raw, err := os.ReadFile(contactsFilePath())
+	if err != nil {
+		t.Fatalf("ReadFile encrypted contacts.json failed: %v", err)
+	}
+	for _, secret := range []string{"Alice", "abc123onion", "cHViS2V5", "Bob", "def456onion"} {
+		if bytes.Contains(raw, []byte(secret)) {
+			t.Fatalf("encrypted contacts.json leaked plaintext %q", secret)
+		}
+	}
+
+	contacts, err := LoadContacts(rootKey)
 	if err != nil {
 		t.Fatalf("LoadContacts failed: %v", err)
 	}
 	if len(contacts) != 2 {
 		t.Fatalf("got %d contacts, want 2", len(contacts))
 	}
-
-	alice := LookupContact(contacts, "ABC123.onion")
-	if alice == nil || alice.Name != "Alice" || alice.Address != "abc123" || alice.PubKey != "cHViS2V5" || !alice.Verified {
+	alice := LookupContact(contacts, "ABC123ONION.onion")
+	if alice == nil || alice.Name != "Alice" || alice.Address != "abc123onion" || alice.PubKey != "cHViS2V5" || !alice.Verified {
 		t.Fatalf("unexpected Alice lookup result: %+v", alice)
 	}
 
-	if err := RemoveContact("ALICE"); err != nil {
+	if err := RemoveContact(rootKey, "ALICE"); err != nil {
 		t.Fatalf("RemoveContact failed: %v", err)
 	}
-	if err := RemoveContact("nonexistent"); err == nil {
+	if err := RemoveContact(rootKey, "nonexistent"); err == nil {
 		t.Fatalf("expected error removing nonexistent contact")
 	}
 
-	after, err := LoadContacts()
+	after, err := LoadContacts(rootKey)
 	if err != nil {
 		t.Fatalf("LoadContacts after remove failed: %v", err)
 	}
-	if len(after) != 1 || LookupContact(after, "abc123") != nil {
+	if len(after) != 1 || LookupContact(after, "abc123onion") != nil {
 		t.Fatalf("Alice was not removed properly: %+v", after)
 	}
 
-	// Ensure atomicWriteFile cleaned up temporary files.
+	// Wrong rootKey must fail decryption.
+	wrongKey := bytes.Repeat([]byte{0x88}, vaultKeySize)
+	if _, err := LoadContacts(wrongKey); err == nil {
+		t.Fatalf("expected error decrypting contacts.json with wrong rootKey")
+	}
+
+	// Tampered ciphertext must fail decryption.
+	tampered := append([]byte(nil), raw...)
+	tampered[len(tampered)-1] ^= 0x01
+	if err := os.WriteFile(contactsFilePath(), tampered, 0600); err != nil {
+		t.Fatalf("WriteFile tampered contacts.json failed: %v", err)
+	}
+	if _, err := LoadContacts(rootKey); err == nil {
+		t.Fatalf("expected error decrypting tampered contacts.json")
+	}
+
+	// Ensure atomicWriteFile left zero temp files behind.
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("ReadDir failed: %v", err)
@@ -66,19 +93,24 @@ func TestContactsSaveLoadAddRemoveLookup(t *testing.T) {
 	}
 }
 
-func TestLoadContactsLegacyMapMigration(t *testing.T) {
+func TestContactsBurnerModeZeroDiskWrites(t *testing.T) {
 	dir := withTempVeilDir(t)
-	legacy := []byte(`{"alice":"legacyonion123"}`)
-	if err := os.WriteFile(filepath.Join(dir, "contacts.json"), legacy, 0600); err != nil {
-		t.Fatalf("WriteFile failed: %v", err)
-	}
 
-	contacts, err := LoadContacts()
-	if err != nil {
-		t.Fatalf("LoadContacts legacy failed: %v", err)
+	contacts, err := LoadContacts(nil)
+	if err != nil || len(contacts) != 0 {
+		t.Fatalf("expected empty map in burner mode, got %+v (err=%v)", contacts, err)
 	}
-	c := LookupContact(contacts, "legacyonion123")
-	if c == nil || c.Name != "alice" || c.Verified || c.PubKey != "" {
-		t.Fatalf("unexpected migrated contact: %+v", c)
+	if err := AddContact(nil, "Ghost", "ghost.onion", "pk", true); err != nil {
+		t.Fatalf("AddContact burner mode failed: %v", err)
+	}
+	if err := RemoveContact(nil, "Ghost"); err != nil {
+		t.Fatalf("RemoveContact burner mode failed: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("ReadDir failed: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("burner mode wrote files to disk: %v", entries)
 	}
 }

@@ -137,7 +137,7 @@ func TestServerAutoAcceptAndMismatchSendsAcceptByte(t *testing.T) {
 
 		m := initialModel(map[string]Contact{
 			"alice": {Name: "Alice", Address: "aliceaddr", PubKey: "samekey", Verified: true},
-		})
+		}, false)
 		m.state = StateLoading
 		m.isServer = true
 		m.autoAccept = true
@@ -179,7 +179,7 @@ func TestServerAutoAcceptAndMismatchSendsAcceptByte(t *testing.T) {
 		defer serverConn.Close()
 		defer clientConn.Close()
 
-		m := initialModel(map[string]Contact{})
+		m := initialModel(map[string]Contact{}, false)
 		m.state = StateKeyMismatchWarning
 		m.isServer = true
 		m.conn = serverConn
@@ -211,7 +211,7 @@ func TestServerAutoAcceptAndMismatchSendsAcceptByte(t *testing.T) {
 		defer serverConn.Close()
 		defer clientConn.Close()
 
-		m := initialModel(map[string]Contact{})
+		m := initialModel(map[string]Contact{}, false)
 		m.state = StateKeyMismatchWarning
 		m.isServer = true
 		m.conn = serverConn

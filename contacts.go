@@ -71,7 +71,7 @@ func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
 	return nil
 }
 
-// contactsFilePath returns the path to the contacts JSON file.
+// contactsFilePath returns the path to the encrypted contacts file (~/.veil/contacts.json).
 func contactsFilePath() string {
 	dir, err := veilConfigDir()
 	if err != nil {
@@ -80,10 +80,13 @@ func contactsFilePath() string {
 	return filepath.Join(dir, "contacts.json")
 }
 
-// LoadContacts reads the contacts file from disk.
-// Backward-compatible with legacy map[string]string files.
-func LoadContacts() (map[string]Contact, error) {
-	data, err := os.ReadFile(contactsFilePath())
+// LoadContacts reads and decrypts contacts.json using HKDF(rootKey, "VEIL-CONTACTS-v1").
+// When rootKey is empty (--burner-mode), it returns an empty map without touching disk.
+func LoadContacts(rootKey []byte) (map[string]Contact, error) {
+	if len(rootKey) == 0 {
+		return map[string]Contact{}, nil
+	}
+	blob, err := os.ReadFile(contactsFilePath())
 	if os.IsNotExist(err) {
 		return map[string]Contact{}, nil
 	}
@@ -91,41 +94,60 @@ func LoadContacts() (map[string]Contact, error) {
 		return nil, fmt.Errorf("failed to read contacts: %w", err)
 	}
 
-	// Try unmarshaling as map[string]Contact first
+	cKey, err := deriveSubkey(rootKey, hkdfInfoContacts)
+	if err != nil {
+		return nil, err
+	}
+	defer wipeBytes(cKey)
+
+	plaintext, err := openWithKey(cKey, blob)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decrypt contacts.json: %w", err)
+	}
+	defer wipeBytes(plaintext)
+
 	var contacts map[string]Contact
-	if err := json.Unmarshal(data, &contacts); err == nil {
-		return contacts, nil
+	if err := json.Unmarshal(plaintext, &contacts); err != nil {
+		return nil, fmt.Errorf("failed to parse decrypted contacts: %w", err)
 	}
-
-	// Legacy fallback: unmarshal as map[string]string
-	var legacyMap map[string]string
-	if err := json.Unmarshal(data, &legacyMap); err != nil {
-		return nil, fmt.Errorf("failed to parse contacts: %w", err)
-	}
-
-	contacts = make(map[string]Contact)
-	for name, addr := range legacyMap {
-		contacts[name] = Contact{
-			Name:     name,
-			Address:  addr,
-			Verified: false,
-		}
+	if contacts == nil {
+		contacts = map[string]Contact{}
 	}
 	return contacts, nil
 }
 
-// SaveContacts writes the contacts map to disk atomically.
-func SaveContacts(contacts map[string]Contact) error {
+// SaveContacts encrypts the contacts map with HKDF(rootKey, "VEIL-CONTACTS-v1") and writes it atomically (0600).
+// When rootKey is empty (--burner-mode), nothing is written to disk.
+func SaveContacts(rootKey []byte, contacts map[string]Contact) error {
+	if len(rootKey) == 0 {
+		return nil
+	}
 	data, err := json.MarshalIndent(contacts, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to serialize contacts: %w", err)
 	}
-	return atomicWriteFile(contactsFilePath(), data, 0600)
+	defer wipeBytes(data)
+
+	cKey, err := deriveSubkey(rootKey, hkdfInfoContacts)
+	if err != nil {
+		return err
+	}
+	defer wipeBytes(cKey)
+
+	sealed, err := sealWithKey(cKey, data)
+	if err != nil {
+		return err
+	}
+	return atomicWriteFile(contactsFilePath(), sealed, 0600)
 }
 
-// AddContact saves a contact to disk.
-func AddContact(name, address string, pubKeyB64 string, verified bool) error {
-	contacts, err := LoadContacts()
+// AddContact saves a contact into the encrypted contacts.json.
+// When rootKey is empty (--burner-mode), it is a no-op on disk.
+func AddContact(rootKey []byte, name, address string, pubKeyB64 string, verified bool) error {
+	if len(rootKey) == 0 {
+		return nil
+	}
+	contacts, err := LoadContacts(rootKey)
 	if err != nil {
 		return err
 	}
@@ -136,12 +158,16 @@ func AddContact(name, address string, pubKeyB64 string, verified bool) error {
 		PubKey:   pubKeyB64,
 		Verified: verified,
 	}
-	return SaveContacts(contacts)
+	return SaveContacts(rootKey, contacts)
 }
 
-// RemoveContact deletes a contact by nickname.
-func RemoveContact(name string) error {
-	contacts, err := LoadContacts()
+// RemoveContact deletes a contact by nickname from the encrypted contacts.json.
+// When rootKey is empty (--burner-mode), it is a no-op on disk.
+func RemoveContact(rootKey []byte, name string) error {
+	if len(rootKey) == 0 {
+		return nil
+	}
+	contacts, err := LoadContacts(rootKey)
 	if err != nil {
 		return err
 	}
@@ -150,7 +176,7 @@ func RemoveContact(name string) error {
 		return fmt.Errorf("contact %q not found", key)
 	}
 	delete(contacts, key)
-	return SaveContacts(contacts)
+	return SaveContacts(rootKey, contacts)
 }
 
 // LookupContact returns the contact for a given onion address, or nil if not found.

@@ -24,6 +24,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/cipher"
 	"crypto/ecdh"
@@ -241,6 +242,7 @@ type uiModel struct {
 
 	// Cryptography & Network
 	isServer             bool
+	rootKey              []byte // 32B vault root key (RAM only; nil in --burner-mode)
 	myIdentity           ed25519.PrivateKey
 	t                    *tor.Tor
 	onion                *tor.OnionService
@@ -266,13 +268,15 @@ type uiModel struct {
 	joinStatusMsg     string
 
 	// Passphrase state
-	passphraseInput   textinput.Model
-	confirmMode       bool
-	tempPassphrase    string
-	passphraseErr     string
-	changePassStep    int
-	changePassCurrent string
-	changePassNew     string
+	passphraseInput    textinput.Model
+	confirmMode        bool
+	tempPassBuf        []byte
+	passphraseErr      string
+	changePassStep     int
+	changePassCurBuf   []byte
+	changePassNewBuf   []byte
+	changePassFromMenu bool
+	menuStatusMsg      string
 	// Flags & Configuration
 	burnerMode bool
 	autoAccept bool
@@ -299,9 +303,12 @@ type uiModel struct {
 	windowHeight int
 }
 
-func initialModel(contacts map[string]Contact) uiModel {
+func initialModel(contacts map[string]Contact, burner bool) uiModel {
 	// Main Menu
 	items := []list.Item{menuItem("Host a Chat (Listen)"), menuItem("Join a Chat (Connect)")}
+	if !burner {
+		items = append(items, menuItem("Change Master Passphrase"))
+	}
 	l := list.New(items, list.NewDefaultDelegate(), 0, 0)
 	l.Title = "Veil — Ephemeral Encrypted Chat"
 	l.SetShowStatusBar(false)
@@ -404,7 +411,7 @@ func (m uiModel) Init() tea.Cmd {
 	if m.state == StateLoading {
 		return tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
 	}
-	if m.state == StateCreatePassphrase || m.state == StateEnterPassphrase {
+	if m.state == StateCreatePassphrase || m.state == StateEnterPassphrase || m.state == StateChangePassphrase {
 		return textinput.Blink
 	}
 	return nil
@@ -419,7 +426,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.state == StateLoading {
 				return m, tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
 			}
-			if m.state == StateCreatePassphrase || m.state == StateEnterPassphrase {
+			if m.state == StateCreatePassphrase || m.state == StateEnterPassphrase || m.state == StateChangePassphrase {
 				return m, textinput.Blink
 			}
 			return m, nil
@@ -427,6 +434,11 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyMsg:
 		if msg.Type == tea.KeyCtrlC {
+			wipeBytes(m.rootKey)
+			wipeBytes(m.myIdentity)
+			wipeBytes(m.tempPassBuf)
+			wipeBytes(m.changePassCurBuf)
+			wipeBytes(m.changePassNewBuf)
 			if m.t != nil {
 				m.t.Close()
 			}
@@ -467,55 +479,58 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if val == "" {
 					return m, nil
 				}
+				passBytes := []byte(val)
 				if !m.confirmMode {
-					m.tempPassphrase = val
+					wipeBytes(m.tempPassBuf)
+					m.tempPassBuf = passBytes
 					m.confirmMode = true
 					m.passphraseInput.Placeholder = "Confirm Password"
 					m.passphraseErr = ""
 					return m, nil
-				} else {
-					if val == m.tempPassphrase {
-						_, priv, err := ed25519.GenerateKey(rand.Reader)
-						if err != nil {
-							m.state = StateFatalError
-							m.fatalError = "Failed to generate identity: " + err.Error()
-							return m, nil
-						}
-						encrypted, err := encryptIdentity(priv, val)
-						if err != nil {
-							m.state = StateFatalError
-							m.fatalError = "Failed to encrypt identity: " + err.Error()
-							return m, nil
-						}
-						keyPath := identityKeyPath()
-						if err := os.MkdirAll(filepath.Dir(keyPath), 0700); err != nil {
-							m.state = StateFatalError
-							m.fatalError = "Failed to create config dir: " + err.Error()
-							return m, nil
-						}
-						if err := os.WriteFile(keyPath, encrypted, 0600); err != nil {
-							m.state = StateFatalError
-							m.fatalError = "Failed to save identity: " + err.Error()
-							return m, nil
-						}
-						m.myIdentity = priv
-						m.confirmMode = false
-						m.tempPassphrase = ""
-						m.passphraseErr = ""
-						if m.isServer || m.peerAddress != "" {
-							m.state = StateLoading
-							return m, tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
-						}
-						m.state = StateMainMenu
-						return m, nil
-					} else {
-						m.passphraseErr = "Passwords do not match. Try again."
-						m.confirmMode = false
-						m.tempPassphrase = ""
-						m.passphraseInput.Placeholder = "Password"
-						return m, nil
-					}
 				}
+				matched := bytes.Equal(passBytes, m.tempPassBuf)
+				wipeBytes(passBytes)
+				if !matched {
+					wipeBytes(m.tempPassBuf)
+					m.tempPassBuf = nil
+					m.passphraseErr = "Passwords do not match. Try again."
+					m.confirmMode = false
+					m.passphraseInput.Placeholder = "Password"
+					return m, nil
+				}
+				rootKey, err := createVault(m.tempPassBuf) // wipes m.tempPassBuf
+				m.tempPassBuf = nil
+				if err != nil {
+					m.state = StateFatalError
+					m.fatalError = "Failed to initialize encrypted vault: " + err.Error()
+					return m, nil
+				}
+				priv, _, err := loadOrCreateEncryptedIdentity(rootKey)
+				if err != nil {
+					wipeBytes(rootKey)
+					m.state = StateFatalError
+					m.fatalError = "Failed to create encrypted identity: " + err.Error()
+					return m, nil
+				}
+				contacts, err := LoadContacts(rootKey)
+				if err != nil {
+					wipeBytes(rootKey)
+					wipeBytes(priv)
+					m.state = StateFatalError
+					m.fatalError = "Failed to initialize encrypted contacts: " + err.Error()
+					return m, nil
+				}
+				m.rootKey = rootKey
+				m.myIdentity = priv
+				m.contacts = contacts
+				m.confirmMode = false
+				m.passphraseErr = ""
+				if m.isServer || m.peerAddress != "" {
+					m.state = StateLoading
+					return m, tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
+				}
+				m.state = StateMainMenu
+				return m, nil
 			}
 		}
 		return m, cmd
@@ -531,20 +546,33 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if val == "" {
 					return m, nil
 				}
-				keyPath := identityKeyPath()
-				encryptedData, err := os.ReadFile(keyPath)
-				if err != nil {
-					m.state = StateFatalError
-					m.fatalError = "Failed to read identity: " + err.Error()
-					return m, nil
-				}
-				priv, err := decryptIdentity(encryptedData, val)
+				rootKey, err := unlockVault([]byte(val)) // wipes copy
 				if err != nil {
 					m.passphraseErr = "Incorrect passphrase. Please try again."
 					return m, nil
 				}
+				priv, rotated, err := loadOrCreateEncryptedIdentity(rootKey)
+				if err != nil {
+					wipeBytes(rootKey)
+					m.state = StateFatalError
+					m.fatalError = "Failed to unlock identity.key: " + err.Error()
+					return m, nil
+				}
+				contacts, err := LoadContacts(rootKey)
+				if err != nil {
+					wipeBytes(rootKey)
+					wipeBytes(priv)
+					m.state = StateFatalError
+					m.fatalError = "Failed to decrypt contacts.json: " + err.Error()
+					return m, nil
+				}
+				m.rootKey = rootKey
 				m.myIdentity = priv
+				m.contacts = contacts
 				m.passphraseErr = ""
+				if rotated {
+					m.menuStatusMsg = cmdStyle.Render("✓ identity.key was missing — generated a new .onion identity (contacts preserved).")
+				}
 				if m.isServer || m.peerAddress != "" {
 					m.state = StateLoading
 					return m, tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
@@ -555,17 +583,106 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 
+	case StateChangePassphrase:
+		var cmd tea.Cmd
+		m.passphraseInput, cmd = m.passphraseInput.Update(msg)
+		switch msg := msg.(type) {
+		case tea.KeyMsg:
+			if msg.Type == tea.KeyEsc {
+				wipeBytes(m.changePassCurBuf)
+				wipeBytes(m.changePassNewBuf)
+				m.changePassCurBuf = nil
+				m.changePassNewBuf = nil
+				m.changePassStep = 0
+				m.passphraseErr = ""
+				m.passphraseInput.SetValue("")
+				m.passphraseInput.Placeholder = "Password"
+				if m.changePassFromMenu {
+					m.state = StateMainMenu
+					return m, nil
+				}
+				wipeBytes(m.rootKey)
+				return m, tea.Quit
+			}
+			if msg.Type == tea.KeyEnter {
+				val := m.passphraseInput.Value()
+				m.passphraseInput.SetValue("")
+				if val == "" {
+					return m, nil
+				}
+				passBuf := []byte(val)
+				switch m.changePassStep {
+				case 0:
+					checkBuf := append([]byte(nil), passBuf...)
+					rk, err := unlockVault(checkBuf) // wipes checkBuf
+					if err != nil {
+						wipeBytes(passBuf)
+						m.passphraseErr = "Current passphrase is incorrect."
+						return m, nil
+					}
+					wipeBytes(rk)
+					wipeBytes(m.changePassCurBuf)
+					m.changePassCurBuf = passBuf
+					m.changePassStep = 1
+					m.passphraseErr = ""
+					m.passphraseInput.Placeholder = "New Passphrase"
+					return m, nil
+				case 1:
+					wipeBytes(m.changePassNewBuf)
+					m.changePassNewBuf = passBuf
+					m.changePassStep = 2
+					m.passphraseErr = ""
+					m.passphraseInput.Placeholder = "Confirm New Passphrase"
+					return m, nil
+				case 2:
+					matched := bytes.Equal(passBuf, m.changePassNewBuf)
+					wipeBytes(passBuf)
+					if !matched {
+						wipeBytes(m.changePassNewBuf)
+						m.changePassNewBuf = nil
+						m.changePassStep = 1
+						m.passphraseErr = "New passphrases do not match. Try again."
+						m.passphraseInput.Placeholder = "New Passphrase"
+						return m, nil
+					}
+					rk, err := rewrapVault(m.changePassCurBuf, m.changePassNewBuf) // wipes both
+					m.changePassCurBuf = nil
+					m.changePassNewBuf = nil
+					m.changePassStep = 0
+					m.passphraseInput.Placeholder = "Password"
+					if err != nil {
+						m.passphraseErr = "Failed to update passphrase: " + err.Error()
+						return m, nil
+					}
+					m.passphraseErr = ""
+					if m.changePassFromMenu {
+						wipeBytes(m.rootKey)
+						m.rootKey = rk
+						m.menuStatusMsg = cmdStyle.Render("✓ Master passphrase updated (vault.key re-wrapped; identity & contacts untouched).")
+						m.state = StateMainMenu
+						return m, nil
+					}
+					wipeBytes(rk)
+					fmt.Println("Master passphrase updated successfully (vault.key re-wrapped).")
+					return m, tea.Quit
+				}
+			}
+		}
+		return m, cmd
+
 	case StateMainMenu:
 		switch msg := msg.(type) {
 		case tea.KeyMsg:
 			if msg.Type == tea.KeyEnter {
 				i, ok := m.list.SelectedItem().(menuItem)
 				if ok && i == "Host a Chat (Listen)" {
+					m.menuStatusMsg = ""
 					m.isServer = true
 					m.state = StateLoading
 					m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
 					return m, tea.Batch(m.spinner.Tick, startTorCmd(true))
 				} else if ok && i == "Join a Chat (Connect)" {
+					m.menuStatusMsg = ""
 					m.isServer = false
 					m.state = StateInputAddress
 					// Rebuild contacts list with current window size
@@ -578,6 +695,16 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.joinFocusList = len(m.contacts) > 0
 					m.textinput.SetValue("")
 					return m, nil
+				} else if ok && i == "Change Master Passphrase" && !m.burnerMode {
+					m.menuStatusMsg = ""
+					m.changePassFromMenu = true
+					m.changePassStep = 0
+					m.passphraseErr = ""
+					m.passphraseInput.SetValue("")
+					m.passphraseInput.Placeholder = "Current Passphrase"
+					m.passphraseInput.Focus()
+					m.state = StateChangePassphrase
+					return m, textinput.Blink
 				}
 			}
 		}
@@ -604,7 +731,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.joinStatusMsg = "Nickname cannot be empty."
 					} else if addr == "" {
 						m.joinStatusMsg = "Address cannot be empty."
-					} else if err := AddContact(nick, addr, "", false); err != nil {
+					} else if err := AddContact(m.rootKey, nick, addr, "", false); err != nil {
 						m.joinStatusMsg = "Error: " + err.Error()
 					} else {
 						m.contacts[strings.ToLower(nick)] = Contact{Name: nick, Address: addr, Verified: false}
@@ -617,7 +744,11 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.joinNickInput.SetValue("")
 						m.textinput.SetValue("")
 						m.joinFocusList = true
-						m.joinStatusMsg = cmdStyle.Render("✓ Saved contact: \"" + nick + "\" → " + addr + ".onion")
+						suffix := ""
+						if m.burnerMode {
+							suffix = " (RAM only — burner mode)"
+						}
+						m.joinStatusMsg = cmdStyle.Render("✓ Saved contact: \"" + nick + "\" → " + addr + ".onion" + suffix)
 					}
 					return m, nil
 				default:
@@ -660,7 +791,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// Ctrl+D — delete selected contact (list must be focused)
 				if msg.String() == "ctrl+d" && m.joinFocusList {
 					if item, ok := m.contactsList.SelectedItem().(contactItem); ok {
-						if err := RemoveContact(item.name); err != nil {
+						if err := RemoveContact(m.rootKey, item.name); err != nil {
 							m.joinStatusMsg = "Error: " + err.Error()
 						} else {
 							delete(m.contacts, strings.ToLower(item.name))
@@ -848,13 +979,17 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					case tea.KeyEnter:
 						nick := strings.TrimSpace(m.sasNickInput.Value())
 						if nick != "" {
-							if err := AddContact(nick, m.peerAddress, m.peerPubB64, true); err != nil {
+							if err := AddContact(m.rootKey, nick, m.peerAddress, m.peerPubB64, true); err != nil {
 								m.appendSystem("Error saving contact: " + err.Error())
 							} else {
 								m.contacts[strings.ToLower(nick)] = Contact{Name: nick, Address: m.peerAddress, PubKey: m.peerPubB64, Verified: true}
 								m.peerNick = nick
 								m.peerVerified = true
-								m.appendSystem(cmdStyle.Render("✓ Verified contact saved: \"" + nick + "\" → " + m.peerAddress + ".onion"))
+								suffix := ""
+								if m.burnerMode {
+									suffix = " (RAM only — burner mode)"
+								}
+								m.appendSystem(cmdStyle.Render("✓ Verified contact saved: \"" + nick + "\" → " + m.peerAddress + ".onion" + suffix))
 							}
 						}
 						m.showSASModal = false
@@ -881,7 +1016,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				case "enter", "y", "Y":
 					// Pin key and update contact if existing contact
 					if m.peerNick != "" {
-						AddContact(m.peerNick, m.peerAddress, m.peerPubB64, true)
+						_ = AddContact(m.rootKey, m.peerNick, m.peerAddress, m.peerPubB64, true)
 						m.contacts[strings.ToLower(m.peerNick)] = Contact{Name: m.peerNick, Address: m.peerAddress, PubKey: m.peerPubB64, Verified: true}
 						m.peerVerified = true
 					}
@@ -944,12 +1079,16 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					nickname := strings.TrimSpace(strings.TrimPrefix(content, "/add "))
 					if nickname == "" {
 						m.appendSystem("Usage: /add <nickname>")
-					} else if err := AddContact(nickname, m.peerAddress, m.peerPubB64, m.peerVerified); err != nil {
+					} else if err := AddContact(m.rootKey, nickname, m.peerAddress, m.peerPubB64, m.peerVerified); err != nil {
 						m.appendSystem("Error saving contact: " + err.Error())
 					} else {
 						m.contacts[strings.ToLower(nickname)] = Contact{Name: nickname, Address: m.peerAddress, PubKey: m.peerPubB64, Verified: m.peerVerified}
 						m.peerNick = nickname
-						m.appendSystem(cmdStyle.Render("✓ Contact saved: \"" + nickname + "\" → " + m.peerAddress + ".onion"))
+						suffix := ""
+						if m.burnerMode {
+							suffix = " (RAM only — burner mode)"
+						}
+						m.appendSystem(cmdStyle.Render("✓ Contact saved: \"" + nickname + "\" → " + m.peerAddress + ".onion" + suffix))
 					}
 					m.viewport.SetContent(strings.Join(m.messages, "\n"))
 					m.viewport.GotoBottom()
@@ -960,7 +1099,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					nickname := strings.TrimSpace(strings.TrimPrefix(content, "/remove "))
 					if nickname == "" {
 						m.appendSystem("Usage: /remove <nickname>")
-					} else if err := RemoveContact(nickname); err != nil {
+					} else if err := RemoveContact(m.rootKey, nickname); err != nil {
 						m.appendSystem("Error: " + err.Error())
 					} else {
 						delete(m.contacts, strings.ToLower(nickname))
@@ -1299,7 +1438,26 @@ func (m uiModel) View() string {
 		}
 		return fmt.Sprintf("\n  Enter master passphrase to unlock your identity:\n\n  %s\n%s", m.passphraseInput.View(), errStr)
 
+	case StateChangePassphrase:
+		var prompt string
+		switch m.changePassStep {
+		case 0:
+			prompt = "Change Master Passphrase (1/3) — Enter current passphrase:"
+		case 1:
+			prompt = "Change Master Passphrase (2/3) — Enter new passphrase:"
+		default:
+			prompt = "Change Master Passphrase (3/3) — Confirm new passphrase:"
+		}
+		errStr := ""
+		if m.passphraseErr != "" {
+			errStr = "\n  " + errorStyle.Render(m.passphraseErr) + "\n"
+		}
+		return fmt.Sprintf("\n  %s\n\n  %s\n%s\n  %s", prompt, m.passphraseInput.View(), errStr, infoStyle.Render("[Enter] continue  •  [Esc] cancel"))
+
 	case StateMainMenu:
+		if m.menuStatusMsg != "" {
+			return m.list.View() + "\n  " + m.menuStatusMsg + "\n"
+		}
 		return m.list.View()
 
 	case StateInputAddress:
@@ -1834,7 +1992,7 @@ func main() {
 	connectFlag := flag.String("connect", "", "Connect to a peer's onion address")
 	burnerMode := flag.Bool("burner-mode", false, "Run in burner mode (random temporary identity)")
 	autoAccept := flag.Bool("auto-accept", false, "Auto-accept connections and file transfers from saved contacts")
-	changePass := flag.Bool("change-passphrase", false, "Change the master passphrase protecting your identity.key")
+	changePass := flag.Bool("change-passphrase", false, "Change the master passphrase protecting your vault.key")
 	quietFlag := flag.Bool("quiet", false, "Suppress ASCII splash screen on launch")
 	verboseFlag := flag.Bool("v", false, "Enable verbose diagnostic output (crypto steps, Tor circuit info)")
 
@@ -1849,7 +2007,7 @@ func main() {
 		fmt.Println("  --connect <address>    Connect directly to a peer's .onion address")
 		fmt.Println("  --burner-mode          Run with a throwaway keypair (no disk persistence)")
 		fmt.Println("  --auto-accept          Auto-accept connections & files from contacts")
-		fmt.Println("  --change-passphrase    Change the master passphrase on your identity.key")
+		fmt.Println("  --change-passphrase    Change the master passphrase on your vault.key")
 		fmt.Println("  --quiet                Suppress ASCII splash screen on launch")
 		fmt.Println("  -v                     Enable verbose diagnostic mode (crypto steps, Tor circuit)")
 		fmt.Println("  --help, -h             Show this help menu")
@@ -1873,14 +2031,8 @@ func main() {
 		vlog("verbose mode enabled — output to stderr only, nothing touches disk")
 	}
 
-	// Load contacts from disk (non-fatal if missing)
-	contacts, err := LoadContacts()
-	if err != nil {
-		fmt.Println("warning: could not load contacts:", err)
-		contacts = map[string]Contact{}
-	}
-
-	m := initialModel(contacts)
+	// Contacts are loaded after vault.key is unlocked (empty in --burner-mode).
+	m := initialModel(map[string]Contact{}, *burnerMode)
 	m.autoAccept = *autoAccept
 	m.quietMode = *quietFlag
 
@@ -1914,26 +2066,24 @@ func main() {
 			destState = StateMainMenu
 		}
 	} else if *changePass {
-		keyPath := identityKeyPath()
-		if _, err := os.Stat(keyPath); os.IsNotExist(err) {
-			fmt.Println("Error: no identity.key found. Run Veil normally to create one first.")
+		if _, err := os.Stat(vaultKeyPath()); os.IsNotExist(err) {
+			if hasLegacyPreEnvelopeFiles() {
+				fmt.Println("Error:", ErrLegacyVaultDetected)
+			} else {
+				fmt.Println("Error: no vault.key found. Run Veil normally to initialize one first.")
+			}
 			os.Exit(1)
 		}
 		destState = StateChangePassphrase
+		m.changePassFromMenu = false
 		m.changePassStep = 0
 		m.passphraseInput.Placeholder = "Current Passphrase"
-	} else if !*listenFlag && *connectFlag == "" {
-		keyPath := identityKeyPath()
-		if _, err := os.Stat(keyPath); os.IsNotExist(err) {
-			destState = StateCreatePassphrase
-		} else {
-			destState = StateEnterPassphrase
-		}
 	} else {
-		// CLI flags (--listen or --connect) provided without --burner-mode:
-		// Check identity key presence and prompt for passphrase if not unlocked
-		keyPath := identityKeyPath()
-		if _, err := os.Stat(keyPath); os.IsNotExist(err) {
+		if _, err := os.Stat(vaultKeyPath()); os.IsNotExist(err) {
+			if hasLegacyPreEnvelopeFiles() {
+				fmt.Println("Error:", ErrLegacyVaultDetected)
+				os.Exit(1)
+			}
 			destState = StateCreatePassphrase
 		} else {
 			destState = StateEnterPassphrase
@@ -2067,14 +2217,6 @@ func performHandshake(conn net.Conn, isServer bool, myIdentity ed25519.PrivateKe
 	vlog("peer onion:      %s.onion", peerAddress)
 	vlog("--- handshake complete ---")
 	return peerAddress, aead, sasCode, hexFingerprint, peerPubB64, nil
-}
-
-func identityKeyPath() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ".veil-identity.key"
-	}
-	return filepath.Join(home, ".veil", "identity.key")
 }
 
 func torDataDir(isListener bool) string {

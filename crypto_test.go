@@ -6,83 +6,25 @@ import (
 	"crypto/rand"
 	"strings"
 	"testing"
-
-	"golang.org/x/crypto/chacha20poly1305"
 )
 
-func TestEncryptDecryptIdentityRoundTrip(t *testing.T) {
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatalf("GenerateKey failed: %v", err)
-	}
+func TestDeriveKeyBytesDeterministicAndSalted(t *testing.T) {
+	saltA := bytes.Repeat([]byte{0x01}, saltSize)
+	saltB := bytes.Repeat([]byte{0x02}, saltSize)
+	pass := []byte("correct horse battery staple")
 
-	const pass = "correct horse battery staple"
-	encrypted, err := encryptIdentity(priv, pass)
-	if err != nil {
-		t.Fatalf("encryptIdentity failed: %v", err)
-	}
+	k1 := deriveKeyBytes(pass, saltA)
+	k2 := deriveKeyBytes(pass, saltA)
+	k3 := deriveKeyBytes(pass, saltB)
 
-	wantLen := saltSize + nonceSize + ed25519.PrivateKeySize + chacha20poly1305.Overhead
-	if len(encrypted) != wantLen {
-		t.Fatalf("encrypted length = %d, want %d", len(encrypted), wantLen)
+	if len(k1) != 32 {
+		t.Fatalf("derived key len = %d, want 32", len(k1))
 	}
-
-	got, err := decryptIdentity(encrypted, pass)
-	if err != nil {
-		t.Fatalf("decryptIdentity failed: %v", err)
+	if !bytes.Equal(k1, k2) {
+		t.Fatalf("same passphrase+salt must derive identical key")
 	}
-	if !bytes.Equal(got, priv) {
-		t.Fatalf("decrypted private key mismatch")
-	}
-}
-
-func TestDecryptIdentityWrongPassphrase(t *testing.T) {
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatalf("GenerateKey failed: %v", err)
-	}
-
-	encrypted, err := encryptIdentity(priv, "right-pass")
-	if err != nil {
-		t.Fatalf("encryptIdentity failed: %v", err)
-	}
-
-	if _, err := decryptIdentity(encrypted, "wrong-pass"); err == nil {
-		t.Fatalf("expected error for wrong passphrase, got nil")
-	}
-}
-
-func TestDecryptIdentityTamperedCiphertext(t *testing.T) {
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatalf("GenerateKey failed: %v", err)
-	}
-
-	const pass = "tamper-test-pass"
-	encrypted, err := encryptIdentity(priv, pass)
-	if err != nil {
-		t.Fatalf("encryptIdentity failed: %v", err)
-	}
-
-	// Flip a byte in salt, nonce, ciphertext, and authentication tag.
-	positions := []struct {
-		name string
-		idx  int
-	}{
-		{"salt", 0},
-		{"nonce", saltSize},
-		{"ciphertext", saltSize + nonceSize},
-		{"tag", len(encrypted) - 1},
-	}
-
-	for _, pos := range positions {
-		t.Run(pos.name, func(t *testing.T) {
-			corrupted := append([]byte(nil), encrypted...)
-			corrupted[pos.idx] ^= 0x01
-			if _, err := decryptIdentity(corrupted, pass); err == nil {
-				t.Fatalf("expected decryption error after flipping byte in %s", pos.name)
-			}
-		})
+	if bytes.Equal(k1, k3) {
+		t.Fatalf("different salts must derive different keys")
 	}
 }
 
