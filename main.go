@@ -422,6 +422,10 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.KeyMsg:
+		if msg.Type == tea.KeyF12 {
+			executePanic(&m, false)
+			return m, tea.Quit
+		}
 		if msg.Type == tea.KeyCtrlC {
 			if m.sess != nil {
 				m.sess.StopCoverTraffic()
@@ -1062,18 +1066,30 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// ── Slash commands ─────────────────────────────────────────────
 				if content == "/help" {
 					helpText := "Available Chat Commands:\n" +
-						"  /help          Show this help message\n" +
-						"  /sas           Display NATO Short Authentication String (SAS)\n" +
-						"  /verify        Display NATO SAS & fingerprint verification instructions\n" +
-						"  /add <name>    Save current peer to contacts\n" +
-						"  /remove <name> Remove a contact by nickname\n" +
-						"  /send <path>   Transfer a file to active peer\n" +
-						"  /accept        Accept an incoming file offer\n" +
-						"  /reject        Reject an incoming file offer"
+						"  /help            Show this help message\n" +
+						"  /sas             Display NATO Short Authentication String (SAS)\n" +
+						"  /verify          Display NATO SAS & fingerprint verification instructions\n" +
+						"  /add <name>      Save current peer to contacts\n" +
+						"  /remove <name>   Remove a contact by nickname\n" +
+						"  /send <path>     Transfer a file to active peer\n" +
+						"  /accept          Accept an incoming file offer\n" +
+						"  /reject          Reject an incoming file offer\n" +
+						"  /panic           Emergency RAM wipe, kill Tor, clear scrollback & exit (also F12)\n" +
+						"  /panic --shred   Emergency RAM wipe AND shred/delete ~/.veil/ on disk"
 					m.appendSystem(helpText)
 					m.viewport.SetContent(strings.Join(m.messages, "\n"))
 					m.viewport.GotoBottom()
 					return m, tea.Batch(tiCmd, vpCmd)
+				}
+
+				if content == "/panic" {
+					executePanic(&m, false)
+					return m, tea.Quit
+				}
+
+				if content == "/panic --shred" {
+					executePanic(&m, true)
+					return m, tea.Quit
 				}
 
 				if content == "/sas" || content == "/verify" {
@@ -1623,7 +1639,11 @@ func (m uiModel) View() string {
 func startTorCmd(isServer bool) tea.Cmd {
 	return func() tea.Msg {
 		vlog("starting embedded Tor daemon (isServer=%v)", isServer)
-		extractedExe := extractTor(isServer)
+		extractedExe, err := extractTor(isServer)
+		if err != nil {
+			return fatalErrorMsg{err: err, context: "Embedded Tor integrity check failed"}
+		}
+		vlog("extracted tor.exe SHA-256 verified against embedded binary")
 		torConf := &tor.StartConf{
 			DataDir: torDataDir(isServer),
 			ExePath: extractedExe,
@@ -1974,6 +1994,8 @@ func main() {
 	changePass := flag.Bool("change-passphrase", false, "Change the master passphrase protecting your vault.key")
 	quietFlag := flag.Bool("quiet", false, "Suppress ASCII splash screen on launch")
 	verboseFlag := flag.Bool("v", false, "Enable verbose diagnostic output (crypto steps, Tor circuit info)")
+	canaryVerify := flag.Bool("canary-verify", false, "Verify veil.exe and embedded tor.exe SHA-256 against ~/.veil/canary.sha256")
+	canaryUpdate := flag.Bool("canary-update", false, "Update ~/.veil/canary.sha256 pin after verifying an upgraded release")
 
 	flag.Usage = func() {
 		banner := titleStyle.Render(" Veil — Ephemeral Encrypted P2P Messenger ")
@@ -1987,6 +2009,8 @@ func main() {
 		fmt.Println("  --burner-mode          Run with a throwaway keypair (no disk persistence)")
 		fmt.Println("  --auto-accept          Auto-accept connections & files from contacts")
 		fmt.Println("  --change-passphrase    Change the master passphrase on your vault.key")
+		fmt.Println("  --canary-verify        Verify veil.exe & embedded tor.exe against canary.sha256")
+		fmt.Println("  --canary-update        Update ~/.veil/canary.sha256 pin after upgrading Veil")
 		fmt.Println("  --quiet                Suppress ASCII splash screen on launch")
 		fmt.Println("  -v                     Enable verbose diagnostic mode (crypto steps, Tor circuit)")
 		fmt.Println("  --help, -h             Show this help menu")
@@ -1999,10 +2023,53 @@ func main() {
 		fmt.Println("  /send <path>           Transfer a file to the active peer")
 		fmt.Println("  /accept                Accept an incoming file transfer")
 		fmt.Println("  /reject                Reject an incoming file transfer")
+		fmt.Println("  /panic                 Emergency RAM wipe, kill Tor, clear scrollback & exit (F12)")
+		fmt.Println("  /panic --shred         Emergency RAM wipe AND shred/delete ~/.veil/ on disk")
 		fmt.Println()
 	}
 
 	flag.Parse()
+
+	// Canary CLI commands run before initializing the TUI or unlocking the vault.
+	if *canaryVerify {
+		report, err := checkCanaryStatus()
+		fmt.Printf("Executable: %s\n", report.ExecPath)
+		fmt.Printf("veil.exe SHA-256: %s\n", report.VeilSHA256)
+		fmt.Printf("tor.exe  SHA-256: %s\n", report.TorSHA256)
+		fmt.Printf("Canary Status:    %s\n", report.Status)
+		if err != nil {
+			fmt.Printf("ERROR: %v\n", err)
+			fmt.Println("Verify release artifacts against PGP-signed SHA256SUMS.asc before running --canary-update.")
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	if *canaryUpdate {
+		report, err := verifyOrPinCanary(true, false)
+		if err != nil {
+			fmt.Printf("ERROR: failed to update canary pin: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Updated canary pin at %s\n", canaryPinPath())
+		fmt.Printf("veil.exe SHA-256: %s\n", report.VeilSHA256)
+		fmt.Printf("tor.exe  SHA-256: %s\n", report.TorSHA256)
+		os.Exit(0)
+	}
+
+	// Startup canary check (skipped in --burner-mode so zero disk files are touched).
+	if !*burnerMode {
+		if report, err := verifyOrPinCanary(false, false); err != nil {
+			fmt.Println(errorStyle.Render("⚠⚠⚠ CANARY ALERT: Veil executable or embedded tor.exe changed unexpectedly!"))
+			fmt.Printf("  Executable:     %s\n", report.ExecPath)
+			fmt.Printf("  Pinned veil:    %s\n", report.PinnedVeil)
+			fmt.Printf("  Current veil:   %s\n", report.VeilSHA256)
+			fmt.Printf("  Pinned tor.exe: %s\n", report.PinnedTor)
+			fmt.Printf("  Current tor:    %s\n", report.TorSHA256)
+			fmt.Println("  If you just upgraded Veil, verify SHA256SUMS against PGP-signed SHA256SUMS.asc,")
+			fmt.Println("  then run: veil --canary-update")
+			os.Exit(1)
+		}
+	}
 
 	// Apply verbose mode before anything else runs so all subsequent vlog() calls are live.
 	if *verboseFlag {
@@ -2088,16 +2155,21 @@ func main() {
 // HELPERS
 // -------------------------------------------------------------------------------------
 
-func extractTor(isListener bool) string {
+func extractTor(isListener bool) (string, error) {
 	dataDir := torDataDir(isListener)
 	if err := os.MkdirAll(dataDir, 0700); err != nil {
-		return ""
+		return "", fmt.Errorf("failed to create Tor data directory: %w", err)
 	}
 	exePath := filepath.Join(dataDir, "tor.exe")
 	if _, err := os.Stat(exePath); os.IsNotExist(err) {
-		os.WriteFile(exePath, torBinary, 0700)
+		if err := os.WriteFile(exePath, torBinary, 0700); err != nil {
+			return "", fmt.Errorf("failed to extract tor.exe: %w", err)
+		}
 	}
-	return exePath
+	if err := verifyExtractedTor(exePath); err != nil {
+		return "", err
+	}
+	return exePath, nil
 }
 
 func performHandshake(conn net.Conn, isServer bool, myIdentity ed25519.PrivateKey) (string, *sessionConn, string, string, string, error) {
