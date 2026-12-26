@@ -1,0 +1,231 @@
+---
+authors: [Mattia]
+date: 2026-12-24
+time: "02:28"
+tags: [veil, summary, hub]
+status: active
+---
+
+Related: [[README]], [[Important Reminders & Follow-Ups]], [[Cryptography & Identity Architecture]], [[SAS Verification & TOFU Key Pinning]], [[Tor Integration & Verbose Diagnostics]], [[TUI Architecture & Engineering Decisions]], [[AGY - Instructions]], [[AGY - Memory]], [[AGY - Active Development Memory]].
+
+# Veil — Project Summary
+
+### *Ephemeral. Encrypted. Untraced.*
+
+> A session-based, P2P terminal messaging application built on Tor v3 onion services.
+> No servers. No logs. No persistence. If you're not there to receive it, it doesn't exist.
+
+> [!warning] Experimental & Unaudited
+> Veil is an experimental, unaudited personal project built on well-regarded cryptographic primitives. Do not rely on it for high-stakes threat models without an independent security audit.
+
+> [!info] Canonical Source of Truth
+> On `2026-12-26`, the former `VEIL_PROJECT.md` (root and vault copies) and `App Overview.md` were merged into this note. `Project Summary.md` is now the single canonical overview, architecture, threat-model, and roadmap hub inside `Veil_Obsidian_Vault/`; the repository root [README.md](../../README.md) remains the public GitHub-facing documentation.
+
+---
+
+## 1. Project Overview & Core Principles
+
+| Attribute | Details |
+| :--- | :--- |
+| **Repository** | `GNU-LuxTech/Veil` (public, GPLv3) |
+| **License & Trademark** | [[LICENSE]] (GPLv3) · [[TRADEMARK]] |
+| **Purpose** | Terminal-based, session-only P2P encrypted messaging app with no accounts, no servers, and no message history |
+| **Language & Toolchain** | Go `1.26.5` (`go.mod`) |
+| **Terminal UI** | `charmbracelet/bubbletea` `v1.3.10`, `charmbracelet/bubbles` `v1.0.0`, `charmbracelet/lipgloss` `v1.1.0` |
+| **Transport / Anonymity** | Tor v3 Onion Services via `cretz/bine` `v0.2.0` + embedded `tor.exe` (`go:embed`) |
+| **Cryptography** | `golang.org/x/crypto` `v0.54.0` — Ed25519 identity, X25519 ECDH session handshake, XChaCha20-Poly1305 AEAD, Argon2id (`t=3`, `m=64 MiB`, `p=4`), NATO-phonetic SAS + TOFU key pinning |
+| **Target Platform** | Windows (single self-contained `veil.exe` with embedded `tor.exe`; cross-platform planned) |
+| **Documentation Vault** | `Veil_Obsidian_Vault/` (4-folder standardized layout) |
+
+### Core Philosophy
+
+| Principle | What It Means in Practice |
+| :--- | :--- |
+| **Zero persistence** | Messages exist only in RAM. No chat logs, no database, no message history on disk. |
+| **Zero identity** | No phone number, no email, no username registry. Your Ed25519 keypair *is* your identity (`.onion` address). |
+| **Zero servers** | No central infrastructure. Tor handles routing and NAT traversal. |
+| **Zero trust** | You explicitly accept every incoming connection (unless `--auto-accept` is enabled for saved contacts only). |
+| **Synchronous only** | Both parties must be online simultaneously. No offline delivery or store-and-forward, by design. |
+
+### What Veil Is NOT
+
+- **Not asynchronous** — if the peer is offline, the message doesn't exist.
+- **Not a group chat** — sessions are strictly 1-to-1.
+- **Not a phone number replacement** — 56-character Tor v3 `.onion` addresses are your identity.
+- **Not cloud-synced** — there is no cloud or backup.
+- **Not recoverable** — lose your private key or passphrase, lose your identity.
+
+### Why Tor Onion Services?
+
+| Problem | Standard P2P | Veil (Tor v3 Onion) |
+| :--- | :--- | :--- |
+| **NAT traversal** | STUN/TURN servers required | Handled natively by Tor |
+| **IP anonymity** | IP exposed to peer | Neither peer sees the other's IP |
+| **Address stability** | IP changes constantly | `.onion` address stays static for a given keypair |
+| **Discovery** | DHT broadcasts presence | No broadcasting; invite-only out-of-band |
+| **Infrastructure** | Relay servers cost money | Tor network is free and distributed |
+
+---
+
+## 2. Repository Layout
+
+```text
+Veil_App/
+├── .gitignore                              # Ignores binaries (except tor.exe), Tor data, **/.obsidian/, **/.trash/, secrets
+├── README.md                               # Public GitHub README
+├── LICENSE.md                              # GNU GPLv3 license text
+├── TRADEMARK.md                            # Veil name & logo trademark policy
+├── Veil_Logo.png                           # Project logo asset
+├── go.mod / go.sum                         # Go 1.26.5 module & dependency checksums
+├── main.go                                 # Entrypoint, Bubble Tea TUI, Tor daemon, handshake, -v diagnostics & P2P session engine
+├── crypto.go                               # Argon2id + XChaCha20-Poly1305 identity encryption & NATO SAS generation
+├── contacts.go                             # Local contact book & Ed25519 public key pinning (~/.veil/contacts.json)
+├── rsrc_windows_386.syso                   # Windows 32-bit icon/manifest resource
+├── rsrc_windows_amd64.syso                 # Windows 64-bit icon/manifest resource
+├── tor.exe                                 # Embedded Windows Tor binary (tracked for go:embed)
+├── veil.exe                                # Compiled self-contained binary (gitignored)
+└── Veil_Obsidian_Vault/
+    ├── Master Hubs & Overview/
+    │   ├── Project Summary.md              # This canonical hub, roadmap & Rule 6 registry
+    │   ├── README.md                       # Vault companion to root README.md
+    │   ├── Important Reminders & Follow-Ups.md # Operational, signing, audit & repo hygiene checklist
+    │   ├── LICENSE.md                      # Verbatim GPLv3 license copy
+    │   └── TRADEMARK.md                    # Trademark policy copy
+    ├── Core Technical Specifications/
+    │   ├── Cryptography & Identity Architecture.md # Identity persistence, Argon2id/XChaCha20, handshake & framing
+    │   ├── SAS Verification & TOFU Key Pinning.md  # VEIL-SAS-v1, interactive modal, mismatch warning & contacts.json
+    │   ├── Tor Integration & Verbose Diagnostics.md # Embedded tor.exe, bine control port & -v mode
+    │   └── TUI Architecture & Engineering Decisions.md # 11-state Bubble Tea machine, splash, file transfer & ADRs
+    ├── Active Development/
+    │   ├── AGY - Active Development Memory.md # 5-tier Go/Tor/crypto/TUI work log (with Jul–Sep 2026 backfill)
+    │   └── Releases/
+    │       ├── v1.0.0-alpha.md
+    │       ├── v1.0.0-alpha.2.md
+    │       ├── v1.0.0-alpha.3.md
+    │       └── Unreleased (Post v1.0.0-alpha.3).md
+    └── AGY Governance & Engineering Log/
+        ├── AGY - Instructions.md           # Rules 1–9 scoped strictly to GNU-LuxTech/Veil
+        └── AGY - Memory.md                 # 5-tier vault & governance work log
+```
+
+---
+
+## 3. Architecture & Current Implementation
+
+### Component Breakdown
+
+- **`main.go`** — Bubble Tea TUI state machine (11 states), hybrid CLI/TUI flag dispatch (`--listen`, `--connect`, `--burner-mode`, `--auto-accept`, `--quiet`, `--change-passphrase`, `-v`, `--help`/`-h`), embedded Tor daemon lifecycle via `cretz/bine`, stderr-only `-v` diagnostic logger (`vlog()`), Ed25519-authenticated X25519 handshake (`performHandshake`), automatic `.onion` binding check (MITM detection), length-prefixed XChaCha20-Poly1305 message/file-transfer framing (`sendFrame`/`startReader`), and slash commands (`/help`, `/sas`, `/verify`, `/add`, `/remove`, `/send`, `/accept`, `/reject`). See [[TUI Architecture & Engineering Decisions]] and [[Tor Integration & Verbose Diagnostics]].
+- **`crypto.go`** — Encrypts/decrypts `~/.veil/identity.key` using Argon2id (`Time=3`, `Memory=64 MiB`, `Threads=4`, `KeyLen=32`) with random 16-byte salt and 24-byte nonce under XChaCha20-Poly1305; computes domain-separated (`VEIL-SAS-v1`) 4-token NATO-phonetic SAS codes and 8-byte hex fingerprints from sorted Ed25519 public keys and the ECDH shared secret. See [[Cryptography & Identity Architecture]].
+- **`contacts.go`** — Manages `~/.veil/contacts.json` (mode `0600`) storing nickname, `.onion` address, base64-encoded pinned Ed25519 `PubKey`, and `Verified` flag (with backward-compatible migration from legacy `map[string]string` files). Stored in **plaintext**. See [[SAS Verification & TOFU Key Pinning]].
+
+### Connection Workflow
+
+```text
+[Peer A]                                                     [Peer B]
+  │                                                            │
+  ├────── Tor v3 Onion Service Connection (bine) ──────────────┤
+  │                                                            │
+  ├────── X25519 ECDH + Ed25519-Signed Handshake (128B) ───────┤
+  │                                                            │
+  ├────── .onion Binding Check + Optional SAS / TOFU Pin ──────┤
+  │                                                            │
+  └────── XChaCha20-Poly1305 Frames (RAM-Only Messages) ───────┘
+```
+
+### Storage & Ephemerality
+
+- **RAM only:** Chat messages, ephemeral X25519 keys, ECDH shared secrets, and active session keys.
+- **Disk (`~/.veil/`):** `identity.key` (passphrase-encrypted, skipped in `--burner-mode`), `contacts.json` (plaintext, `0600`), `tor-listen/` & `tor-connect/` (extracted `tor.exe`, data, `tor.log`).
+- **Disk (user-accepted transfers):** `~/Downloads/<filename>`.
+
+### Threat Model Summary
+
+- **Designed to protect against:** Mass surveillance/metadata collection by central servers (none exist), IP address exposure to peers, impersonation/MITM (automatic `.onion` binding + optional SAS & TOFU pinning), and post-session message recovery (no message persistence).
+- **Does NOT protect against (yet):** Compromised endpoint/keylogger/root access, physical shoulder-surfing, traffic analysis (no traffic padding/cover traffic yet), weak/reused master passphrases, plaintext `contacts.json`, losing your private key/passphrase, or social engineering.
+
+### Licensing & Trademark Philosophy
+
+Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so anyone can inspect and verify its cryptography while derivative works remain open under the same license. The **Veil name and logo** are protected separately by [[TRADEMARK]], preventing modified forks from being marketed as official Veil.
+
+### Known Issues
+
+- **`--change-passphrase` is not yet wired up in the UI.** The CLI flag and `StateChangePassphrase` model fields exist (`ff749d7`), but `Update()` and `View()` handlers are missing.
+- **`~/.veil/contacts.json` is stored in plaintext** (including pinned Ed25519 public keys and verification status).
+- **`go vet ./...` reports 3 redundant trailing newlines** in `fmt.Println(...)` calls inside `main.go:flag.Usage` (lines `1795`, `1804`, `1812`), which also blocks `go test ./...`.
+- **Pre-audit protocol & security items** (e.g., `-v` session-key prefix, server-side `0x01` acceptance byte edge cases, receiver filename sanitization) are tracked in [[Important Reminders & Follow-Ups]].
+
+---
+
+## 4. Phased Roadmap (Canonical)
+
+### Phase 1 — Core
+- [x] Keypair generation on first launch (`e1362ad`)
+- [x] Embedded Tor daemon via `bine` (`2f0b0b2`, `84e8dba`, `8835eba`)
+- [x] Onion service creation and display (`2f0b0b2`)
+- [x] Outbound connection to a peer's onion address (`44dd5c0`)
+- [x] Inbound connection listener with accept/reject prompt (`84e8dba`)
+- [x] X25519 session key exchange (`ea2995b`)
+- [x] XChaCha20-Poly1305 encrypted message stream (`ea2995b`)
+- [x] Basic TUI (send/receive messages) (`9fb7a0d`)
+
+### Phase 2 — Master UI
+- [x] Interactive TUI Main Menu (Host vs Join) (`2ee7ac3`, `9fb7a0d`)
+- [x] Graceful CLI flag bypass (hybrid CLI/TUI mode) (`9fb7a0d`)
+- [x] Loading screens (Tor daemon startup, onion service creation) (`9fb7a0d`)
+- [x] Address input form (`9fb7a0d`)
+
+### Phase 3 — Features
+- [x] `/send` file transfer over active session (`c6e539c`)
+- [x] Contact alias system (local nickname → onion address mapping, `Ctrl+S`/`Ctrl+D` UI) (`fe82fcd`, `1533b75`)
+- [x] `--auto-accept` whitelist for trusted addresses (`4fa152e`)
+- [x] `--help` flag with styled usage output (`c6e539c`)
+- [ ] `--change-passphrase` flag to change master passphrase without resetting identity key *(partial: flag & `StateChangePassphrase` scaffolded in `ff749d7`; TUI `Update`/`View` handlers pending)*
+- [x] `-v` verbose diagnostic mode (crypto step tracing, Tor circuit relay fingerprints via `bine` control protocol; *implemented in uncommitted `main.go`, live runtime test pending*)
+
+### Phase 4 — Hardening
+- [x] Peer identity verification (SAS / Short Authentication String fingerprinting with NATO alphabet & digits) (`c73bbec`)
+- [x] Trust-on-First-Use (TOFU) key pinning & key mismatch detection warning (`c73bbec`)
+- [ ] Anti cold boot attack `/panic` command RAM wipe
+- [ ] Traffic padding (resist timing analysis)
+- [ ] Canary mode (detect if binary has been tampered)
+- [ ] External security audit
+
+### Phase 5 — Last Touches
+- [ ] Multi-platform builds (Linux, macOS, Windows, Android via Termux)
+- [ ] Source-available / GPLv3 public release
+
+*(Opt-in local session transcripts were deliberately dropped from the roadmap in `1c4e782` to preserve strict zero-persistence for messages.)*
+
+---
+
+## 5. Vault Notes Map (Rule 6 Registry)
+
+### `Master Hubs & Overview/`
+- [[Project Summary]] — Canonical hub, architecture summary, phased roadmap, and complete vault registry.
+- [[README]] — Vault companion note to the repository root [README.md](../../README.md).
+- [[Important Reminders & Follow-Ups]] — Release signing, embedded Tor updates, audit checklist, and repo hygiene items.
+- [[LICENSE]] — Verbatim GNU General Public License v3.0 text.
+- [[TRADEMARK]] — Veil name and logo trademark policy.
+
+### `Core Technical Specifications/`
+- [[Cryptography & Identity Architecture]] — Identity persistence trade-off, Argon2id + XChaCha20-Poly1305 at rest, 8-step handshake, and wire framing.
+- [[SAS Verification & TOFU Key Pinning]] — `VEIL-SAS-v1` NATO code, `/sas` & `/verify` modal, TOFU mismatch warnings, and `contacts.json`.
+- [[Tor Integration & Verbose Diagnostics]] — Embedded `tor.exe`, `bine` control protocol, `-v` stderr diagnostics, and privacy-by-construction.
+- [[TUI Architecture & Engineering Decisions]] — 11-state Bubble Tea machine, splash screen, file transfer protocol, slash commands, and ADRs.
+
+### `Active Development/`
+- [[AGY - Active Development Memory]] — Reverse-chronological log of Go, TUI, crypto, Tor, and build work (including Jul–Sep 2026 backfill).
+
+#### `Active Development/Releases/`
+- [[v1.0.0-alpha]] — Initial alpha release changelog link.
+- [[v1.0.0-alpha.2]] — Persistent encrypted `identity.key` & `--burner-mode` release notes.
+- [[v1.0.0-alpha.3]] — Contacts menu, `/help`, and `--auto-accept` release notes.
+- [[Unreleased (Post v1.0.0-alpha.3)]] — Draft changelog accumulating changes after `v1.0.0-alpha.3`.
+
+### `AGY Governance & Engineering Log/`
+- [[AGY - Instructions]] — Active Rules 1–9, note template, and dual-log routing specification.
+- [[AGY - Memory]] — Reverse-chronological log of vault, governance, and documentation work.
+
+---
+
+*"Privacy is not about having something to hide. It's about having something to protect."*

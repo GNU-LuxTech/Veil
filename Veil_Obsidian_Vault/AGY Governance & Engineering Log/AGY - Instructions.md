@@ -1,0 +1,192 @@
+---
+authors: [Mattia]
+date: 2026-12-24
+time: "02:28"
+tags: [agy, instructions, rules, vault-standard, veil]
+status: active
+---
+
+Back to [[Project Summary]]. Related: [[AGY - Memory]], [[AGY - Active Development Memory]].
+
+> [!info] Purpose & Scope
+> These rules govern documentation, change tracking, verification, and Git hygiene strictly for **`GNU-LuxTech/Veil`** and its Obsidian vault **`Veil_Obsidian_Vault/`**. Do not carry over rules, tags, or history from unrelated projects.
+
+---
+
+## 1. Structured Format for New Notes
+
+Every newly created note in `Veil_Obsidian_Vault/` must start with YAML frontmatter containing these properties:
+
+| Property | Required | Description |
+| :--- | :---: | :--- |
+| `authors` | Yes | List of human creator(s), e.g. `[Mattia]`. Never record `AGY`. |
+| `contributors` | No | Deduplicated list of additional human contributors who substantially edited the note. Never record `AGY`. |
+| `date` | Yes | Creation date in `YYYY-MM-DD` format (immutable after creation). |
+| `time` | Yes | Creation time in `"HH:mm"` local 24-hour format (immutable after creation). |
+| `tags` | Yes | Lowercase YAML tag list including `veil`. |
+| `status` | Yes | Lifecycle state: `draft`, `active`, `inactive`, or `archived`. |
+
+### Lifecycle Definitions
+- **`draft`** — Work in progress, incomplete spec, or unverified note.
+- **`active`** — Current, maintained source of truth.
+- **`inactive`** — Paused or superseded topic kept for reference.
+- **`archived`** — Historical record retained unchanged for auditability.
+
+### New Note Template
+```markdown
+---
+authors: [<Author>]
+date: YYYY-MM-DD
+time: "HH:mm"
+tags: [veil, <topic-tag>]
+status: active
+---
+
+Back to [[Project Summary]]. Related: [[README]], [[AGY - Instructions]].
+
+# <Title>
+
+<Content>
+```
+
+---
+
+## 2. Rules & Chronological Versioning
+
+### 2.1 Rule Format
+Each active rule in Section 3 follows this structure:
+- Heading: `### <Number>. <Rule Title>`
+- Metadata line immediately beneath the heading: ``*Active · `added -> YYYY-MM-DD HH:mm by <Author>`*``
+- Clear, enforceable rule body
+- Horizontal rule (`---`) separating consecutive rules
+
+### 2.2 Version History Callout
+When an existing rule is amended, never overwrite or delete its prior text. Append a cascading collapsible callout immediately before the rule's `---` divider (`v3` → `v2` → `v1`):
+
+```markdown
+> [!note]- Version History
+> - **`v2`** — `YYYY-MM-DD HH:mm` by `<Author>`: <Summary of change>
+>   - *Previous (`v1`):* <Verbatim or summarized prior requirement>
+> - **`v1`** — `YYYY-MM-DD HH:mm` by `<Author>`: Initial rule creation.
+```
+
+### 2.3 Dual-Log Routing (5-Tier Reverse-Chronological Hierarchy)
+
+All work entries are organized newest-first using this exact 5-tier hierarchy, where `Week <W>` is computed as `ceil(day / 7)` (`01–07` = Week 1, `08–14` = Week 2, `15–21` = Week 3, `22–28` = Week 4, `29–31` = Week 5):
+
+1. **Year:** `### <YYYY>`
+2. **Month:** `#### <Month Name>`
+3. **Week:** `> [!example]- **Week <W>** · <D> day|days · <N> entry|entries`
+4. **Day:** ``> > [!abstract]- `YYYY-MM-DD` · **<M> entry|entries**``
+5. **Entry:** ``> > > [!note]- `HH:mm` — <Short Action Title>``
+
+| Work Category | Destination Log |
+| :--- | :--- |
+| Vault structure, governance, rules, specs, docs, release notes, reminders | [[AGY - Memory]] |
+| Active Go code, Bubble Tea TUI, cryptography, Tor/`bine` integration, builds, bug fixes, tests | [[AGY - Active Development Memory]] |
+
+Never duplicate the same entry across both logs. Keep the week and day entry counts strictly accurate whenever adding entries.
+
+#### Template A — `AGY - Memory` Entry
+```markdown
+> > > [!note]- `HH:mm` — <Concise Title>
+> > > - **Category:** Governance / Documentation / Vault Structure / Spec Update
+> > > - **Summary:** <1–2 sentence overview of what changed and why.>
+> > > - **Affected Notes / Files:**
+> > >   - `path/to/file.md` — <what changed>
+> > > - **Verification:** <link checks, structure checks, or constraints verified>
+> > > - **Follow-Ups:** <none, or concrete next items>
+```
+
+#### Template B — `AGY - Active Development Memory` Entry
+```markdown
+> > > [!note]- `HH:mm` — <Concise Title>
+> > > - **Category:** Feature / Bug Fix / Crypto / Tor / TUI / Build / Refactor / Security
+> > > - **Summary:** <1–2 sentence overview of what changed and why.>
+> > > - **Affected Files:**
+> > >   - `path/to/file.go` — <what changed>
+> > > - **Verification:**
+> > >   - `go vet ./...` — <result>
+> > >   - `go build ./...` — <result>
+> > >   - `go test ./...` — <result>
+> > > - **Security / Disclaimer Impact:** <Confirm whether crypto, Tor behavior, or the unaudited disclaimer changed.>
+> > > - **Follow-Ups:** <none, or concrete next items>
+```
+
+---
+
+## 3. Active Rules Set
+
+### 1. Mandatory Note Properties, Dynamic Attribution & Immutable Creation Signature
+*Active · `added -> 2026-12-24 02:28 by Mattia`*
+
+Always confirm the human author before creating notes when not already specified, and **never record `AGY`** in `authors` or `contributors`. Every new note requires `authors`, `date`, `time`, `tags`, and `status` in YAML frontmatter (see Section 1). Once written, a note's original `authors`/`author`, `date`/`created`, and `time` signature is immutable — preserve existing metadata on historical notes as-is, and record subsequent human editors in an optional, deduplicated `contributors` list.
+
+---
+
+### 2. Rule Heading, Timestamp & Author Attribution
+*Active · `added -> 2026-12-24 02:28 by Mattia`*
+
+Every rule in this document must use a numbered `### <Number>. <Rule Title>` heading followed directly by ``*Active · `added -> YYYY-MM-DD HH:mm by <Author>`*`` (and `updated ->` notes inside the Version History callout when modified).
+
+---
+
+### 3. Chronological Rule Versioning
+*Active · `added -> 2026-12-24 02:28 by Mattia`*
+
+Never silently overwrite or erase rule history. Any edit to an existing rule must preserve the previous text inside a cascading `> [!note]- Version History` callout ordered newest-first (`v3` → `v2` → `v1`).
+
+---
+
+### 4. File Naming Convention
+*Active · `added -> 2026-12-24 02:28 by Mattia`*
+
+Use clear, human-readable `<Topic>.md` filenames for project notes. Reserve the `AGY - ` prefix strictly for AGY governance and memory logs (`AGY - Instructions.md`, `AGY - Memory.md`, `AGY - Active Development Memory.md`) unless the user explicitly asks otherwise.
+
+---
+
+### 5. Project Summary & README Synchronization
+*Active · `added -> 2026-12-24 02:28 by Mattia`*
+
+Update [[Project Summary]], the repository root `README.md`, and the vault companion [[README]] only on substantive changes to project structure, Go toolchain/dependencies, CLI flags, cryptographic primitives, Tor integration, build process, or core technical specifications. Avoid noisy edits for minor wording tweaks.
+
+---
+
+### 6. Vault Connectivity
+*Active · `added -> 2026-12-24 02:28 by Mattia`*
+
+Every note in `Veil_Obsidian_Vault/` must backlink `[[Project Summary]]` (with `Project Summary.md` listing its `Related:` hub links) and be registered in Section 4 (Vault Notes Map) of [[Project Summary]]. Verbatim legal documents (such as [[LICENSE]] and [[TRADEMARK]]) remain unmodified and are registered from `Project Summary.md` rather than edited to insert backlinks.
+
+---
+
+### 7. Mandatory In-Depth Work Log (Dual-Log Routing)
+*Active · `added -> 2026-12-24 02:28 by Mattia`*
+
+Log every meaningful vault, governance, specification, or code change in the matching log using the 5-tier reverse-chronological format and templates defined in Section 2.3:
+- Governance, vault layout, docs, release notes, reminders → [[AGY - Memory]]
+- Go code, crypto, Tor/`bine`, TUI, build, bug fixes, tests → [[AGY - Active Development Memory]]
+
+Update week and day entry counters accurately and avoid duplicating entries across both logs.
+
+---
+
+### 8. Git Operations Consent, Diff-Based Commit Messages & Autolink Hygiene
+*Active · `added -> 2026-12-24 02:28 by Mattia`*
+
+Never run mutating Git commands (`git add`, `git rm`, `git mv`, `git commit`, `git push`, `git reset`, `git checkout`, `git rebase`, etc.) without explicit user consent. Propose commit messages **both automatically** at the end of any turn or session that modifies repository files **and on demand** whenever explicitly requested by the user. Derive every proposed or created commit message strictly from the actual staged/working diff using Conventional Commits (e.g., `docs(vault): ...`, `feat(crypto): ...`, `fix(tui): ...`, `chore(git): ...`). Reserve `#<number>` autolinks strictly for real GitHub Issues or Pull Requests in `GNU-LuxTech/Veil`.
+
+> [!note]- Version History
+> - **`v2`** — `2026-12-26 01:51` by `Mattia` (`updated -> 2026-12-26 01:51`): Expanded commit message proposals to run both automatically after file-modifying sessions and on demand.
+>   - *Previous (`v1`):* Never run mutating Git commands (`git add`, `git rm`, `git mv`, `git commit`, `git push`, `git reset`, `git checkout`, `git rebase`, etc.) without explicit user consent. When asked to propose or create commits, derive messages strictly from the actual staged/working diff using Conventional Commits (e.g., `docs(vault): ...`, `feat(crypto): ...`, `fix(tui): ...`). Reserve `#<number>` autolinks strictly for real GitHub Issues or Pull Requests in `GNU-LuxTech/Veil`.
+> - **`v1`** — `2026-12-24 02:28` by `Mattia`: Initial rule creation.
+
+---
+
+### 9. Veil Verification, Security Hygiene & Vault Isolation
+*Active · `added -> 2026-12-24 02:28 by Mattia`*
+
+1. **Go verification before completion:** Run `go vet ./...`, `go build ./...`, and `go test ./...` before completing any Go code changes in `Veil_App/`.
+2. **Secrets & disclaimer hygiene:** Never commit private identity keys (`~/.veil/identity.key`), passphrases, `.veil-tor-data*`, or real contact lists (`~/.veil/contacts.json`). Whenever cryptography, handshake, key pinning, SAS, or Tor behavior changes, keep the experimental/unaudited security disclaimer accurate across documentation.
+3. **Obsidian & trash isolation:** Keep `Veil_Obsidian_Vault/.obsidian/` and `**/.trash/` ignored in `.gitignore` and out of Git commits.
+
+---

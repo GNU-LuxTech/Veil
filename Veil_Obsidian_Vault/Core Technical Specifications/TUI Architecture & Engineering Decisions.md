@@ -1,0 +1,114 @@
+---
+authors: [Mattia]
+date: 2026-12-26
+time: "01:45"
+tags: [veil, tui, bubbletea, architecture, decisions, spec]
+status: active
+---
+
+Back to [[Project Summary]]. Related: [[Cryptography & Identity Architecture]], [[SAS Verification & TOFU Key Pinning]], [[Tor Integration & Verbose Diagnostics]], [[Important Reminders & Follow-Ups]].
+
+# TUI Architecture & Engineering Decisions
+
+Veil uses a **hybrid CLI/TUI** built on Charm's Bubble Tea (`v1.3.10`), Bubbles (`v1.0.0`), and Lipgloss (`v1.1.0`) running in `tea.WithAltScreen()`. Launching with no arguments presents the splash screen and interactive menu; passing CLI flags fast-tracks straight into the target mode.
+
+---
+
+## 1. Bubble Tea State Machine (`main.go:appState`)
+
+All 11 states defined in `main.go`:
+
+| State | Purpose |
+| :--- | :--- |
+| `StateSplash` | Hardcoded 6-line ASCII `"VEIL"` banner (`#6124DF` bold + italic subtitle `"Ephemeral • Encrypted • Untraced"`), centered via `lipgloss.Place`, shown for `750ms` (`splashTickMsg`) before transitioning to `m.nextState`. |
+| `StateCreatePassphrase` | First-run master passphrase creation with confirm step; generates Ed25519 keypair, encrypts with Argon2id + XChaCha20-Poly1305, writes `~/.veil/identity.key` (`0600`). |
+| `StateEnterPassphrase` | Unlocks existing `~/.veil/identity.key` into RAM (`m.myIdentity`). |
+| `StateChangePassphrase` | **Scaffolded only (known issue):** Flag `--change-passphrase` and model fields (`changePassStep`, `changePassCurrent`, `changePassNew`) exist (`ff749d7`), but `Update()` and `View()` handlers are **not yet wired**. |
+| `StateMainMenu` | Interactive selector: **Host a Chat (Listen)** vs. **Join a Chat (Connect)**. |
+| `StateInputAddress` | Split Join view: `Saved Contacts` list (`contactsList`) + `.onion` address `textinput`, toggled via `Tab`. |
+| `StateLoading` | Spinner + status text while bootstrapping Tor, creating the onion service, or dialing/handshaking a peer. |
+| `StatePrompt` | Listener acceptance gate (`INCOMING CONNECTION FROM: <peer> — Accept? [y/n]`). Sends `0x01` on `y`, `0x00` on `n`/`Esc`. |
+| `StateKeyMismatchWarning` | Hard security warning when a peer's Ed25519 public key differs from the pinned `PubKey` in `contacts.json`. Defaults to abort (`[y/N]`). |
+| `StateChat` | Header (`Veil \| <peer>` with `[✓ VERIFIED]` or `(unverified)` badge), scrollable `viewport`, `textarea` input (`4096` char limit), file-transfer progress bar, and interactive SAS modal overlay (`showSASModal` / `sasPromptSaveContact`). |
+| `StateFatalError` | Displays error context and message; `Esc` closes Tor and returns to `StateMainMenu`. |
+
+### Hybrid CLI Flag Routing (`main.go:main`)
+
+| Flag | Behavior |
+| :--- | :--- |
+| `--listen` | Fast-tracks to host mode (skips splash & main menu; still prompts passphrase unless `--burner-mode`). |
+| `--connect <address>` | Fast-tracks to dial mode (validates address doesn't start with `-`; skips splash & main menu; prompts passphrase unless `--burner-mode`). |
+| `--burner-mode` | Generates a random RAM-only Ed25519 keypair, skips `identity.key` read/write and passphrase screens. |
+| `--auto-accept` | Auto-accepts incoming connections and file offers from **saved contacts only** (`m.peerNick != ""`). |
+| `--quiet` | Suppresses `StateSplash` on interactive launches. |
+| `--change-passphrase` | Routes to `StateChangePassphrase` *(non-functional until UI handlers are implemented)*. |
+| `-v` | Enables dim-cyan stderr diagnostic logging (`vlog()`). Does not suppress or depend on `--quiet`. |
+| `--help`, `-h` | Prints styled CLI flag and in-chat command reference. |
+
+---
+
+## 2. Splash Screen Design (`a80602f`)
+
+- **Why inside Bubble Tea:** Rather than calling `fmt.Println` before `tea.NewProgram`, rendering the ASCII banner as `StateSplash` keeps it inside the exact same Lipgloss/Bubble Tea rendering pipeline.
+- **Where shown:** Plain interactive launch (`!quietFlag && !listenFlag && connectFlag == ""`) for `750ms`.
+- **Where skipped:** Automatically skipped on `--listen` / `--connect` (script/session-friendly) and suppressible outright via `--quiet`.
+
+---
+
+## 3. Join Screen & Contact Management (`StateInputAddress`)
+
+Introduced in `fe82fcd` (`2026-07-31`) and expanded with CRUD shortcuts in `1533b75` (`2026-08-14`):
+
+- When saved contacts exist, focus defaults to the contacts list (`joinFocusList = true`).
+- `Tab` switches focus between the contacts list and the address input box.
+- `Ctrl+D` (contacts list focused) deletes the selected contact immediately via `RemoveContact`.
+- `Ctrl+S` (address input focused) opens an inline nickname sub-prompt (`joinSavingContact = true`) to save the pasted `.onion` address locally.
+- Inline verification badges (`✓` + `(verified)` vs. `(unverified)`) were added in `c73bbec`.
+
+---
+
+## 4. In-Session File Transfer (`/send`, `/accept`, `/reject`)
+
+Implemented in `c6e539c` (`2026-08-14`), reusing the active encrypted AEAD stream:
+
+1. **Offer:** Sender runs `/send <path>` → stats file, sends `MsgTypeFileOffer` JSON `{name, size}`.
+2. **Decision:** Receiver replies with `/accept` or `/reject` (or auto-accepts if `--auto-accept` and `m.peerNick != ""`) → sends `MsgTypeFileResponse` (`0x01` / `0x00`).
+3. **Streaming:** Sender streams `32768`-byte (`32 KiB`) chunks via `sendFileChunksCmd` over `MsgTypeFileChunk`.
+4. **Progress UI:** 20-character bar (`█`/`░`), percent complete, bytes transferred/total, throughput (`formatSize`/s), and ETA (`MM:SS`).
+5. **Destination:** Receiver writes accepted files to `~/Downloads/<offer.Name>`.
+   - *Audit note:* Receiver should sanitize `filepath.Base(offer.Name)` before `filepath.Join(destDir, ...)` to prevent malicious peer-supplied path traversal outside `~/Downloads/` (tracked in [[Important Reminders & Follow-Ups]]).
+
+---
+
+## 5. In-Chat Slash Commands & Fallback Naming
+
+| Command | Status | Effect |
+| :--- | :--- | :--- |
+| `/help` | Implemented | Lists available in-session commands |
+| `/sas`, `/verify` | Implemented | Opens interactive NATO SAS & hex fingerprint modal |
+| `/add <name>` | Implemented | Saves current peer (with current `peerPubB64` & `peerVerified`) to `contacts.json` |
+| `/remove <name>` | Implemented | Removes contact by nickname |
+| `/send <path>` | Implemented | Sends encrypted file offer to peer |
+| `/accept` | Implemented | Accepts pending incoming file offer |
+| `/reject` | Implemented | Rejects pending incoming file offer |
+| `/clip`, `/clear`, `/whoami`, `/whois`, `/disconnect` | Early spec only | Listed in original July 2026 `VEIL_PROJECT.md` design draft; not implemented (`Esc`/`Ctrl+C` cleanly disconnects & closes Tor) |
+
+- **`peerDisplayName()` fallback (Aug 6 fix):** Returns `m.peerNick` when known, otherwise `"PEER"`, preventing blank or broken sender labels prior to saving a contact.
+
+---
+
+## 6. Architectural Decision Records (ADRs)
+
+1. **ADR-1 — Encrypted Persistent Identity + `--burner-mode` (`2026-08-06`–`07`, `1952cce`):** Kept static `.onion` identities usable with saved contacts without sacrificing forward secrecy or offering weaker security at rest (see [[Cryptography & Identity Architecture]]).
+2. **ADR-2 — Drop Opt-In Local Session Transcripts (`2026-08-14`, `1c4e782`):** Explicitly removed the planned opt-in transcript feature from the roadmap to uphold strict zero-disk-persistence for message contents.
+3. **ADR-3 — GPLv3 + Separate Trademark Policy (`2026-07-13`, `ce5cb9d`):** Publicly auditable GPLv3 source code ([[LICENSE]]) paired with [[TRADEMARK]] so anyone can audit/fork the code while preventing confusing commercial re-brands using the Veil name or logo.
+4. **ADR-4 — Single-Binary Windows Distribution via `go:embed` (`2026-07-18`, `4af6f7b`, `84e8dba`, `8835eba`):** Bundles `tor.exe` and Windows `.syso` icons (`386` and `amd64`) directly into `veil.exe` for zero-setup portability.
+5. **ADR-5 — Stderr-Only `-v` Diagnostic Stream (`2026-09-21`):** Directs verbose logs solely to `os.Stderr` with zero disk persistence, keeping Bubble Tea's alt-screen intact and avoiding new forensic artifacts.
+
+---
+
+## 7. Notable Bug History & Current Gaps
+
+- **Fixed (`2026-09`):** Launching `veil.exe` directly (double-clicking instead of terminal) showed the splash screen, but choosing Host left the screen black after `"Starting Tor daemon (may take 30-60s)..."`. Resolved and verified working both via double-click and terminal invocation prior to `-v` work.
+- **Historical panic screenshot (`2026-08-23`):** Early `.\veil.exe --listen` session experienced `Error: program was killed: program experienced a panic` during SAS/TOFU iteration (artifact preserved in conversation storage; resolved before `c73bbec` / subsequent testing).
+- **Open gap — `--change-passphrase`:** Flag and `StateChangePassphrase` exist, but `Update()`/`View()` handlers are unimplemented. Workaround: delete `~/.veil/identity.key` and relaunch to create a new identity and passphrase.

@@ -1,0 +1,221 @@
+---
+authors: [Mattia]
+date: 2026-12-24
+time: "02:28"
+tags: [agy, memory, active-development, work-log, changelog, veil]
+status: active
+---
+
+Back to [[Project Summary]]. Related: [[AGY - Instructions]], [[AGY - Memory]].
+
+# AGY — Active Development Memory
+
+## 1. Structure & Usage Convention
+
+This log tracks **active code and engineering changes** for `GNU-LuxTech/Veil`: Go source files (`main.go`, `crypto.go`, `contacts.go`), Bubble Tea TUI updates, cryptographic protocol work, Tor/`bine` integration, Windows resource/binary builds, bug fixes, and test suites.
+
+Vault structure, governance rules, documentation sync, release notes, and reminders belong in [[AGY - Memory]] — never duplicate entries across both logs.
+
+Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Instructions]] Section 2.3 (`Year` → `Month` → `Week ceil(day / 7)` → `Day` → `Entry`), newest first. Per Rule 9, record results for `go vet ./...`, `go build ./...`, and `go test ./...` whenever Go code changes.
+
+### Template B
+```markdown
+> > > [!note]- `HH:mm` — <Concise Title>
+> > > - **Category:** Feature / Bug Fix / Crypto / Tor / TUI / Build / Refactor / Security
+> > > - **Summary:** <1–2 sentence overview of what changed and why.>
+> > > - **Affected Files:**
+> > >   - `path/to/file.go` — <what changed>
+> > > - **Verification:**
+> > >   - `go vet ./...` — <result>
+> > >   - `go build ./...` — <result>
+> > >   - `go test ./...` — <result>
+> > > - **Security / Disclaimer Impact:** <Confirm whether crypto, Tor behavior, or the unaudited disclaimer changed.>
+> > > - **Follow-Ups:** <none, or concrete next items>
+```
+
+---
+
+## 2. Active Development Log (Newest First)
+
+> [!info] Historical Backfill Notice
+> Entries from July–September 2026 were reconstructed on `2026-12-26` from `Veil_App` Git history (`e1362ad`–`a80602f`), uncommitted working-tree code (`main.go`), conversation summary, and saved artifacts. Per-commit automated `go vet` / `go test` outputs were not recorded at the time of those historical commits.
+
+### 2026
+#### September
+> [!example]- **Week 3** · 1 day · 1 entry
+> > [!abstract]- `2026-09-21` · **1 entry**
+> > > [!note]- `19:26` — Implemented `-v` Verbose Diagnostic Mode (Uncommitted)
+> > > - **Category:** Feature / Tor / Crypto *(Reconstructed from uncommitted `main.go` & walkthrough)*
+> > > - **Summary:** Added `-v` flag, `verboseMode` global, dim-cyan `verboseStyle`, `vlog()` (stderr-only, zero disk writes), and `shortHex()`, instrumenting `startTorCmd()` (`GetInfo("address")` / `GetInfo("circuit-status")`), `createOnionCmd()`, `dialPeerCmd()`, and the 8-step `performHandshake()` trace.
+> > > - **Affected Files:**
+> > >   - `main.go` — Added `encoding/hex`, `verboseMode`, `vlog()`, `shortHex()`, `-v` flag & usage text, and diagnostic instrumentation (+137 lines uncommitted).
+> > > - **Verification:**
+> > >   - `go vet ./...` — Current baseline (`2026-12-26`) exited `1`: 3 redundant `\n` in `fmt.Println` inside `flag.Usage` (`main.go:1795`, `1804`, `1812`).
+> > >   - `go build ./...` — Historical `go build -o veil.exe .` exited `0` (`2026-09-21`); `.\veil.exe --help` listed `-v`.
+> > >   - `go test ./...` — Current baseline (`2026-12-26`) exited `1` (blocked by the same `flag.Usage` vet errors; no `*_test.go` files exist yet).
+> > > - **Security / Disclaimer Impact:** Unaudited disclaimer unchanged. Audit observation: `main.go:1998` prints 8 bytes of the derived `SHA-256(ECDH)` session key; tracked in [[Important Reminders & Follow-Ups]] to omit/replace before external audit.
+> > > - **Follow-Ups:** Live-test `.\veil.exe -v --listen` and `-v --connect`; sanitize session-key prefix in `vlog()`; gate `GetInfo` calls behind `if verboseMode`.
+
+> [!example]- **Week 2** · 1 day · 1 entry
+> > [!abstract]- `2026-09-10` · **1 entry**
+> > > [!note]- `14:08` — Implemented ASCII Splash Screen, `--quiet` Flag & Startup Flow (`a80602f`)
+> > > - **Category:** TUI / Feature *(Reconstructed from Git `a80602f` & chat summary)*
+> > > - **Summary:** Added `StateSplash` (`750ms` `splashTickMsg`) displaying a Lipgloss-styled ASCII `"VEIL"` banner inside Bubble Tea, skipped on CLI fast-track modes (`--listen` / `--connect`) or `--quiet`, and resolved the direct `.exe` double-click black-screen bug on Tor startup.
+> > > - **Affected Files:**
+> > >   - `main.go` — Added `StateSplash`, `splashTickMsg`, `quietMode`/`nextState`, `--quiet` flag, and splash rendering/transition logic (`+130/-22` lines).
+> > > - **Verification:**
+> > >   - `go vet ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go build ./...` — Not recorded at commit time; user verified direct `.exe` and terminal launches working afterward.
+> > >   - `go test ./...` — Not recorded at commit time (reconstructed).
+> > > - **Security / Disclaimer Impact:** UI-only change; cryptographic and Tor behavior unchanged.
+> > > - **Follow-Ups:** None (commit also initialized the original flat `Veil_Obsidian_Vault/`, later restructured on `2026-12-24`).
+
+#### August
+> [!example]- **Week 4** · 1 day · 2 entries
+> > [!abstract]- `2026-08-23` · **2 entries**
+> > > [!note]- `17:48` — Implemented SAS Verification Modal & TOFU Key Pinning (`c73bbec`, `12c9132`)
+> > > - **Category:** Crypto / Security / TUI *(Reconstructed from Git `c73bbec`, `12c9132`)*
+> > > - **Summary:** Added domain-separated (`VEIL-SAS-v1`) 4-token NATO SAS & hex fingerprint generation (`generateSAS`), upgraded `contacts.json` to store `PubKey` & `Verified` with legacy `map[string]string` migration, wired `/sas` & `/verify` to an interactive confirmation modal with post-verify nickname save prompt, added inline verification badges, and implemented `StateKeyMismatchWarning` for key changes.
+> > > - **Affected Files:**
+> > >   - `crypto.go` — Added `natoAlphabet` and `generateSAS()` (`+38` lines).
+> > >   - `contacts.go` — Added `Contact` struct, `PubKey`/`Verified` persistence, and legacy map fallback (`+46/-17` lines).
+> > >   - `main.go` — Added `StateKeyMismatchWarning`, `showSASModal`, `sasPromptSaveContact`, `/sas`/`/verify` modal UI, silent verified reconnect, and contact verification badges (`+304/-53` lines).
+> > > - **Verification:**
+> > >   - `go vet ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go build ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go test ./...` — Not recorded at commit time (reconstructed).
+> > > - **Security / Disclaimer Impact:** Strengthened authentication with optional out-of-band SAS and TOFU pinning; unaudited disclaimer remains required. Audit noted `contacts.json` is plaintext and server-side `autoAccept` / `StateKeyMismatchWarning` skip writing the `0x01` accept byte.
+> > > - **Follow-Ups:** Fix missing `0x01` byte on server-side `autoAccept` / mismatch continuation; evaluate encrypting `contacts.json`.
+> > > [!note]- `11:36` — Scaffolded `--change-passphrase` CLI Flag & State (`ff749d7`)
+> > > - **Category:** Feature / Refactor *(Reconstructed from Git `ff749d7` & source check)*
+> > > - **Summary:** Registered `--change-passphrase` flag and `StateChangePassphrase` model fields (`changePassStep`, `changePassCurrent`, `changePassNew`) in `main.go`, leaving `Update()` and `View()` handlers unwired (tracked as a known issue).
+> > > - **Affected Files:**
+> > >   - `main.go` — Added flag parsing and initial state routing (`+6` lines).
+> > > - **Verification:**
+> > >   - `go vet ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go build ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go test ./...` — Not recorded at commit time (reconstructed).
+> > > - **Security / Disclaimer Impact:** No change to active cryptography; feature is non-functional until UI handlers are implemented.
+> > > - **Follow-Ups:** Implement `StateChangePassphrase` `Update()` and `View()` flow to verify current passphrase and re-encrypt `identity.key`.
+
+> [!example]- **Week 2** · 1 day · 3 entries
+> > [!abstract]- `2026-08-14` · **3 entries**
+> > > [!note]- `08:08` — Added Contacts Menu Management (`Ctrl+S`/`Ctrl+D`) & Header Update (`1533b75`, `51e4496`)
+> > > - **Category:** TUI / Feature *(Reconstructed from Git `1533b75`, `51e4496`)*
+> > > - **Summary:** Expanded `StateInputAddress` with inline nickname saving (`Ctrl+S`) and deletion (`Ctrl+D`) directly from the Join screen, and updated the copyright holder header in `main.go`.
+> > > - **Affected Files:**
+> > >   - `main.go` — Added `joinSavingContact`, `joinNickInput`, `joinStatusMsg`, and `Ctrl+S`/`Ctrl+D` handlers (`+109/-4` lines); updated header (`51e4496`).
+> > > - **Verification:**
+> > >   - `go vet ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go build ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go test ./...` — Not recorded at commit time (reconstructed).
+> > > - **Security / Disclaimer Impact:** UI-only change; no crypto or Tor protocol change.
+> > > - **Follow-Ups:** None.
+> > > [!note]- `07:46` — Added `--auto-accept` Whitelist & `/help` Slash Command (`4fa152e`, `c4b4969`)
+> > > - **Category:** Feature / TUI *(Reconstructed from Git `4fa152e`, `c4b4969`)*
+> > > - **Summary:** Added `--auto-accept` to bypass prompts for saved contacts (connections and file offers) and implemented the `/help` in-session command listing available slash operations.
+> > > - **Affected Files:**
+> > >   - `main.go` — Added `autoAccept` flag/checks (`+47/-2` lines) and `/help` handler (`+15` lines).
+> > > - **Verification:**
+> > >   - `go vet ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go build ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go test ./...` — Not recorded at commit time (reconstructed).
+> > > - **Security / Disclaimer Impact:** Auto-accept trusts saved contacts automatically. Audit later noted server-side `autoAccept` omits writing the `0x01` acceptance byte back to `dialPeerCmd`.
+> > > - **Follow-Ups:** Fix missing `0x01` accept byte on server-side `autoAccept`.
+> > > [!note]- `06:55` — Implemented Encrypted P2P File Transfer (`/send`, `/accept`, `/reject`) & `--help` (`c6e539c`)
+> > > - **Category:** Feature / Crypto / TUI *(Reconstructed from Git `c6e539c`)*
+> > > - **Summary:** Implemented offer/accept/reject file transfer over the existing AEAD frame channel using `32 KiB` chunks (`MsgTypeFileOffer`, `MsgTypeFileResponse`, `MsgTypeFileChunk`), live progress bar with speed and ETA, and custom styled `--help` CLI output.
+> > > - **Affected Files:**
+> > >   - `main.go` — Added `FileOfferPayload`, `TransferState`, `sendFileChunksCmd`, `renderProgressBar`, `formatSize`, `/send`/`/accept`/`/reject` handlers, and `flag.Usage` (`+408/-18` lines).
+> > > - **Verification:**
+> > >   - `go vet ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go build ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go test ./...` — Not recorded at commit time (reconstructed).
+> > > - **Security / Disclaimer Impact:** File chunks reuse per-frame XChaCha20-Poly1305 encryption. Audit noted receiver should apply `filepath.Base(offer.Name)` to prevent path traversal outside `~/Downloads/`.
+> > > - **Follow-Ups:** Sanitize incoming filenames with `filepath.Base`.
+
+> [!example]- **Week 1** · 1 day · 1 entry
+> > [!abstract]- `2026-08-07` · **1 entry**
+> > > [!note]- `00:37` — Implemented Encrypted Persistent Identity (`identity.key`) & `--burner-mode` (`1952cce`)
+> > > - **Category:** Crypto / Security / Feature *(Reconstructed from Git `1952cce` & Aug 6 PDF)*
+> > > - **Summary:** Resolved the broken-contacts architectural flaw (ephemeral-only `.onion` addresses changing every launch) by introducing `~/.veil/identity.key` (`0600`) encrypted with Argon2id (`t=3`, `m=64 MiB`, `p=4`) + XChaCha20-Poly1305 (24-byte nonce), plus `--burner-mode` for one-time RAM-only identities.
+> > > - **Affected Files:**
+> > >   - `crypto.go` — Created with `deriveKey`, `encryptIdentity`, and `decryptIdentity` (`+81` lines).
+> > >   - `main.go` — Added `StateCreatePassphrase`, `StateEnterPassphrase`, `--burner-mode`, and `identityKeyPath()` (`+209/-24` lines).
+> > > - **Verification:**
+> > >   - `go vet ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go build ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go test ./...` — Not recorded at commit time (reconstructed).
+> > > - **Security / Disclaimer Impact:** Changed identity storage from zero-disk to passphrase-encrypted key at rest; PFS preserved via ephemeral X25519 session keys. Released as `v1.0.0-alpha.2`.
+> > > - **Follow-Ups:** Add unit tests for `encryptIdentity` / `decryptIdentity` in `crypto.go`.
+
+#### July
+> [!example]- **Week 5** · 1 day · 1 entry
+> > [!abstract]- `2026-07-31` · **1 entry**
+> > > [!note]- `00:26` — Implemented Local Contact Alias System & Navigable Contacts UI (`fe82fcd`)
+> > > - **Category:** Feature / TUI *(Reconstructed from Git `fe82fcd`)*
+> > > - **Summary:** Created `contacts.go` for local nickname-to-`.onion` persistence (`~/.veil/contacts.json`, `0600`) and added arrow-key navigable `Saved Contacts` list with `Tab` focus toggle on the Join screen, plus `/add` and `/remove` slash commands.
+> > > - **Affected Files:**
+> > >   - `contacts.go` — Created initial contact storage and lookup helpers (`+85` lines).
+> > >   - `main.go` — Added `contactItem`, `contactsList`, `buildContactsList`, `Tab` toggle, and `/add`/`/remove` commands (`+374/-89` lines).
+> > > - **Verification:**
+> > >   - `go vet ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go build ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go test ./...` — Not recorded at commit time (reconstructed).
+> > > - **Security / Disclaimer Impact:** Introduced plaintext `~/.veil/contacts.json` on disk; highlighted necessity of persistent identities (`1952cce`).
+> > > - **Follow-Ups:** Upgrade contacts to persistent identity keys (done `2026-08-07`) and eventually encrypt `contacts.json`.
+
+> [!example]- **Week 3** · 1 day · 2 entries
+> > [!abstract]- `2026-07-18` · **2 entries**
+> > > [!note]- `04:05` — Completed Phase 2 Bubble Tea TUI & Tracked Embedded `tor.exe` (`2ee7ac3`, `9fb7a0d`, `8835eba`)
+> > > - **Category:** TUI / Build *(Reconstructed from Git `2ee7ac3`, `9fb7a0d`, `8835eba`)*
+> > > - **Summary:** Migrated the CLI interface to a full Charm Bubble Tea / Bubbles / Lipgloss TUI with menu, address input, loading spinners, connection prompt, and scrollable chat viewport; updated `.gitignore` to track `tor.exe` (`10,215,424` bytes) for reproducible `go:embed` builds (`v1.0.0-alpha`).
+> > > - **Affected Files:**
+> > >   - `main.go` — Rebuilt UI on Bubble Tea state machine (`+250` in `2ee7ac3`, `+819/-332` in `9fb7a0d`).
+> > >   - `go.mod` / `go.sum` — Added Bubble Tea, Bubbles, and Lipgloss dependencies.
+> > >   - `tor.exe` / `.gitignore` — Tracked embedded Windows Tor binary.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go build ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go test ./...` — Not recorded at commit time (reconstructed).
+> > > - **Security / Disclaimer Impact:** Embedded Tor binary must be maintained against Tor Project advisories with GPG verification.
+> > > - **Follow-Ups:** Track Tor Expert Bundle updates in [[Important Reminders & Follow-Ups]].
+> > > [!note]- `03:00` — Embedded Tor Binary (`go:embed`), Authenticated Handshakes & Windows Icons (`84e8dba`, `4af6f7b`)
+> > > - **Category:** Tor / Crypto / Build *(Reconstructed from Git `84e8dba`, `4af6f7b`)*
+> > > - **Summary:** Integrated `//go:embed tor.exe` with role-separated extraction directories, added Ed25519 signature authentication to the X25519 handshake with dialer `.onion` binding verification, added peer accept/reject logic, and committed Windows `.syso` icon/manifest resources (`386` and `amd64`).
+> > > - **Affected Files:**
+> > >   - `main.go` — Embedded Tor extraction, Ed25519-authenticated handshake, and accept/reject byte (`+214/-64` lines).
+> > >   - `rsrc_windows_386.syso` / `rsrc_windows_amd64.syso` — Windows icon & manifest resources.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go build ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go test ./...` — Not recorded at commit time (reconstructed).
+> > > - **Security / Disclaimer Impact:** Added cryptographic peer identity binding against active MITM attacks.
+> > > - **Follow-Ups:** Keep experimental/unaudited disclaimer visible.
+
+> [!example]- **Week 2** · 1 day · 2 entries
+> > [!abstract]- `2026-07-10` · **2 entries**
+> > > [!note]- `21:44` — Phase 1 Steps 3–4: Tor P2P Chat, X25519 Handshake & XChaCha20-Poly1305 E2EE (`44dd5c0`, `b5525f8`, `ea2995b`)
+> > > - **Category:** Crypto / Tor *(Reconstructed from Git `44dd5c0`, `b5525f8`, `ea2995b`)*
+> > > - **Summary:** Built bidirectional P2P chat over Tor via stdin/stdout, redirected Tor logs to file to suppress console noise, and layered X25519 ECDH + XChaCha20-Poly1305 end-to-end encryption over the Tor stream.
+> > > - **Affected Files:**
+> > >   - `main.go` — P2P Tor messaging loop, log redirection, X25519 key exchange, and AEAD stream encryption.
+> > >   - `go.mod` / `go.sum` — Added `golang.org/x/crypto`.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go build ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go test ./...` — Not recorded at commit time (reconstructed).
+> > > - **Security / Disclaimer Impact:** Initial E2EE layer established (ephemeral identities only at this stage; no Ed25519 handshake auth yet).
+> > > - **Follow-Ups:** Add Ed25519 identity signature binding (completed `2026-07-18`).
+> > > [!note]- `20:55` — Phase 1 Steps 1–2: Ed25519 Identity & Embedded Tor v3 Onion Service (`e1362ad`, `2f0b0b2`)
+> > > - **Category:** Tor / Crypto *(Reconstructed from Git `e1362ad`, `2f0b0b2`)*
+> > > - **Summary:** Initialized Go module, generated Ed25519 keypairs with `.onion` address preview, and bootstrapped an embedded Tor daemon and v3 Onion Service using `cretz/bine`.
+> > > - **Affected Files:**
+> > >   - `main.go` — Initial Ed25519 generation and `bine` Tor v3 listener.
+> > >   - `go.mod` / `go.sum` — Initialized `github.com/GNU-LuxTech/Veil` and added `github.com/cretz/bine`.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go build ./...` — Not recorded at commit time (reconstructed).
+> > >   - `go test ./...` — Not recorded at commit time (reconstructed).
+> > > - **Security / Disclaimer Impact:** Prototype foundation; unaudited personal project.
+> > > - **Follow-Ups:** Add bidirectional chat and E2EE framing.

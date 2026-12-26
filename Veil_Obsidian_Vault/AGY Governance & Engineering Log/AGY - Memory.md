@@ -1,0 +1,103 @@
+---
+authors: [Mattia]
+date: 2026-12-24
+time: "02:28"
+tags: [agy, memory, work-log, changelog, veil]
+status: active
+---
+
+Back to [[Project Summary]]. Related: [[AGY - Instructions]], [[AGY - Active Development Memory]].
+
+# AGY — Memory (Governance & Documentation Log)
+
+## 1. Structure & Usage Convention
+
+This log tracks **non-code** work for `GNU-LuxTech/Veil`: vault organization, governance rules, documentation synchronization, technical specifications, release notes, and operational reminders.
+
+Active Go, Bubble Tea TUI, cryptography, Tor/`bine`, build, and bug-fix changes belong in [[AGY - Active Development Memory]] — never duplicate entries across both logs.
+
+Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Instructions]] Section 2.3 (`Year` → `Month` → `Week ceil(day / 7)` → `Day` → `Entry`), newest first.
+
+### Template A
+```markdown
+> > > [!note]- `HH:mm` — <Concise Title>
+> > > - **Category:** Governance / Documentation / Vault Structure / Spec Update
+> > > - **Summary:** <1–2 sentence overview of what changed and why.>
+> > > - **Affected Notes / Files:**
+> > >   - `path/to/file.md` — <what changed>
+> > > - **Verification:** <link checks, structure checks, or constraints verified>
+> > > - **Follow-Ups:** <none, or concrete next items>
+```
+
+---
+
+## 2. Work Log (Newest First)
+
+### 2026
+#### December
+> [!example]- **Week 4** · 2 days · 5 entries
+> > [!abstract]- `2026-12-26` · **2 entries**
+> > > [!note]- `01:51` — Amended Rule 8 to Propose Commit Messages Automatically and On Demand
+> > > - **Category:** Governance
+> > > - **Summary:** Updated Rule 8 in [[AGY - Instructions]] so commit message proposals are emitted both automatically after any turn/session that modifies repository files and on demand, while preserving explicit Git consent, diff-based Conventional Commits, and `#<number>` autolink hygiene. Appended the required `v2` → `v1` cascading Version History callout.
+> > > - **Affected Notes / Files:**
+> > >   - `AGY Governance & Engineering Log/AGY - Instructions.md` — Amended Rule 8 and appended `v2` → `v1` Version History callout (original frontmatter and `added ->` metadata preserved).
+> > >   - `AGY Governance & Engineering Log/AGY - Memory.md` — Logged this governance amendment and incremented Week 4 (`2 days · 5 entries`) and `2026-12-26` (`2 entries`) counters.
+> > > - **Verification:** Confirmed verbatim `v1` rule text preserved, Week 4 & Day `2026-12-26` counters match actual entries, and zero mutating Git commands were run.
+> > > - **Follow-Ups:** Propose diff-based Conventional Commit messages for the current `Veil_App` working tree and staged index.
+> > > [!note]- `01:45` — Consolidated Vault Hub, Created Technical Specs & Backfilled Development History
+> > > - **Category:** Vault Structure / Documentation / Governance
+> > > - **Summary:** Merged redundant `VEIL_PROJECT.md` (root & vault) and `App Overview.md` into `Project Summary.md` as the single canonical vault hub, created 4 topic-based Core Technical Specification notes and a draft Unreleased changelog mined from chat history, saved artifacts, 30 Git commits, and Go source code, reconciled `-v` / `--change-passphrase` status across both root and vault docs, and backfilled 13 reconstructed Jul–Sep 2026 milestones into [[AGY - Active Development Memory]].
+> > > - **Affected Notes / Files:**
+> > >   - `Master Hubs & Overview/Project Summary.md` — Consolidated vision, core principles, threat model, architecture, connection diagram, phased roadmap (reconciled with `main.go`), known issues, and Rule 6 registry (16 notes).
+> > >   - `Core Technical Specifications/Cryptography & Identity Architecture.md` — Created (Aug 6 persistence trade-off, Argon2id + 24B-nonce XChaCha20-Poly1305 layout, 8-step handshake, framing, audit notes).
+> > >   - `Core Technical Specifications/SAS Verification & TOFU Key Pinning.md` — Created (`VEIL-SAS-v1`, `/sas` & `/verify` modal, 3 TOFU states, `contacts.json`, server `0x01` audit findings).
+> > >   - `Core Technical Specifications/Tor Integration & Verbose Diagnostics.md` — Created (embedded `tor.exe`, `bine` control port vs. `tracert`, privacy-by-construction, `-v` session-key prefix audit note).
+> > >   - `Core Technical Specifications/TUI Architecture & Engineering Decisions.md` — Created (11-state Bubble Tea machine, splash screen, file transfer, slash commands, ADR-1–ADR-5, bug history).
+> > >   - `Active Development/Releases/Unreleased (Post v1.0.0-alpha.3).md` — Created draft changelog covering post-`v1.0.0-alpha.3` commits and uncommitted `-v`.
+> > >   - `Active Development/AGY - Active Development Memory.md` — Backfilled 13 reconstructed Jul–Sep 2026 milestones in 5-tier reverse-chronological Template B format.
+> > >   - `README.md` & `Master Hubs & Overview/README.md` — Reconciled `-v` verbose mode from Planned to Implemented (live runtime test pending) and updated vault WikiLinks.
+> > >   - `Master Hubs & Overview/Important Reminders & Follow-Ups.md` — Added source-audit items (`-v` session-key prefix & `GetInfo` gating, missing `0x01` accept byte paths, `filepath.Base` download sanitization, `go vet` `fmt.Println` newlines, HKDF-SHA256 migration).
+> > >   - `AGY Governance & Engineering Log/AGY - Instructions.md` — Updated Section 1 note template WikiLinks (`[[App Overview]]`, `[[VEIL_PROJECT]]` → `[[README]]`, `[[AGY - Instructions]]`).
+> > >   - `Active Development/Releases/v1.0.0-alpha*.md` — Updated footer WikiLinks from `[[VEIL_PROJECT]]` to `[[Project Summary]]` and cross-linked `[[Unreleased (Post v1.0.0-alpha.3)]]`.
+> > >   - Deleted `Veil_App/VEIL_PROJECT.md`, `Core Technical Specifications/VEIL_PROJECT.md`, and `Core Technical Specifications/App Overview.md` on disk (plain filesystem removal; no mutating Git commands run).
+> > > - **Verification:** Verified 16 vault notes exist across the 4 folders, 0 broken `[[WikiLinks]]`, exact 5-tier Week/Day counters in both logs, Rule 1 metadata (`authors: [Mattia]`, zero `AGY` authors, original frontmatter preserved on pre-existing notes), `LICENSE.md` & `TRADEMARK.md` untouched, and zero mutating Git commands executed. Also ran read-only `go vet ./...` / `go test ./...` baseline (flagged 3 redundant `\n` in `main.go:flag.Usage`).
+> > > - **Follow-Ups:** Review/commit working-tree changes when ready, fix `main.go` `flag.Usage` vet errors + `-v` live test + pre-audit items in [[Important Reminders & Follow-Ups]].
+> > [!abstract]- `2026-12-24` · **3 entries**
+> > > [!note]- `02:43` — Untracked `Veil_Obsidian_Vault/.obsidian/` from Git Index
+> > > - **Category:** Repository Hygiene / Governance
+> > > - **Summary:** Executed `git rm -r --cached Veil_Obsidian_Vault/.obsidian` with explicit user consent (Rule 8) to stop tracking 18 local Obsidian configuration/plugin files in Git while keeping them intact on disk; `**/.obsidian/` in `.gitignore` prevents re-tracking.
+> > > - **Affected Notes / Files:**
+> > >   - `Veil_Obsidian_Vault/.obsidian/` — Removed 18 tracked files from Git index only (`--cached`); local workspace and plugins preserved on disk.
+> > >   - `Master Hubs & Overview/Important Reminders & Follow-Ups.md` — Checked off the `.obsidian/` untracking item as executed and staged.
+> > > - **Verification:** Confirmed `Veil_Obsidian_Vault/.obsidian/workspace.json` remains on disk and `git status --short` shows `.obsidian/` entries staged for index removal with no untracked plugin noise.
+> > > - **Follow-Ups:** Commit staged removals when ready, and optionally add Documentation Vault links to root `README.md`.
+> > > [!note]- `02:38` — Promoted `README.1.md` to Root `README.md` & Removed Unused Backups
+> > > - **Category:** Documentation / Repository Hygiene
+> > > - **Summary:** Replaced root `README.md` with the newer `README.1.md` draft (expanded `--change-passphrase` workaround and plaintext `contacts.json` entry under `## Known Issues`), deleted the obsolete `README0.md` backup, synced the vault companion note while keeping its original `2026-07-08` frontmatter, and checked off the cleanup reminder.
+> > > - **Affected Notes / Files:**
+> > >   - `README.md` — Replaced with `README.1.md` content (`23603` bytes, `2026-09-21 18:37`).
+> > >   - `README.1.md` — Removed after promotion to `README.md`.
+> > >   - `README0.md` — Deleted old August 2026 draft backup.
+> > >   - `Master Hubs & Overview/README.md` — Synced body to updated root `README.md` (preserving `created: 2026-07-08`, `author: Mattia Vacca`, backlink, companion callout, and WikiLinks to `[[LICENSE]]`, `[[TRADEMARK]]`, and `VEIL_PROJECT.md`).
+> > >   - `Master Hubs & Overview/Important Reminders & Follow-Ups.md` — Marked the `README0.md` / `README.1.md` cleanup item complete.
+> > > - **Verification:** Confirmed only `README.md` remains at repo root among `README*.md`, updated `## Known Issues` content is present, zero broken `[[WikiLinks]]` exist across the 13 vault notes, and no mutating Git commands were run.
+> > > - **Follow-Ups:** Optional untracking of `Veil_Obsidian_Vault/.obsidian/` and adding Documentation Vault links to root `README.md`.
+> > > [!note]- `02:28` — Initialized `Veil_Obsidian_Vault` 4-Folder Governance Structure
+> > > - **Category:** Vault Structure / Governance
+> > > - **Summary:** Reorganized the existing flat `Veil_Obsidian_Vault/` into the standardized 4-folder layout (`Master Hubs & Overview/`, `Core Technical Specifications/`, `Active Development/`, `AGY Governance & Engineering Log/`), preserving all 8 existing notes and original `created`/`author` frontmatter, creating the 5 core hub/governance notes, and hardening `.gitignore` against Obsidian UI state and secret files.
+> > > - **Affected Notes / Files:**
+> > >   - `.gitignore` — Appended `**/.obsidian/`, `**/.trash/`, `.env*`, and certificate/key file ignores (`*.pem`, `*.key`, `*.crt`, `*.p12`).
+> > >   - `Master Hubs & Overview/Project Summary.md` — Created master hub, repo layout tree, architecture summary, and Rule 6 Vault Notes Map covering all 13 notes.
+> > >   - `Master Hubs & Overview/Important Reminders & Follow-Ups.md` — Created Veil operational checklist (PGP release signing, `tor.exe` updates, audit/hardening items, Git/vault hygiene).
+> > >   - `Master Hubs & Overview/README.md` — Moved from vault root; preserved `2026-07-08` origin and body; added `[[Project Summary]]` backlink and Vault Companion Note callout linking `../../README.md`.
+> > >   - `Master Hubs & Overview/LICENSE.md` — Moved from vault root; content left 100% untouched.
+> > >   - `Master Hubs & Overview/TRADEMARK.md` — Moved from vault root; content left 100% untouched.
+> > >   - `Core Technical Specifications/App Overview.md` — Moved from vault root; added `[[Project Summary]]` backlink and updated file tree to match actual repo & 4-folder vault layout (removed nonexistent `Benvenuto.md`).
+> > >   - `Core Technical Specifications/VEIL_PROJECT.md` — Moved from vault root; preserved `2026-07-10` origin and body; added `[[Project Summary]]` backlink.
+> > >   - `Active Development/AGY - Active Development Memory.md` — Created 5-tier Go/Tor/crypto/TUI development log with empty Section 2 ready for the first implementation entry.
+> > >   - `Active Development/Releases/v1.0.0-alpha.md`, `v1.0.0-alpha.2.md`, `v1.0.0-alpha.3.md` — Moved from vault root; preserved original frontmatter, body, and release WikiLinks; added `[[Project Summary]]` backlink.
+> > >   - `AGY Governance & Engineering Log/AGY - Instructions.md` — Created Rules 1–9 scoped strictly to `GNU-LuxTech/Veil` with Veil-specific Rule 9 guardrails.
+> > >   - `AGY Governance & Engineering Log/AGY - Memory.md` — Created this governance log with Entry 1 recording vault initialization.
+> > > - **Verification:** Confirmed zero mutating Git commands were executed, existing uncommitted root files (`main.go`, `README.md`, `VEIL_PROJECT.md`, `README0.md`, `README.1.md`) remained untouched, all 13 vault notes sit in the target folders, all `[[WikiLinks]]` resolve cleanly, and zero unrelated project copy or `AGY` author entries exist.
+> > > - **Follow-Ups:** Optionally untrack already-tracked `Veil_Obsidian_Vault/.obsidian/` files (`git rm -r --cached Veil_Obsidian_Vault/.obsidian`) with explicit consent, decide whether to keep or remove untracked `README0.md` / `README.1.md`, and optionally add Documentation Vault links to root `README.md`.
