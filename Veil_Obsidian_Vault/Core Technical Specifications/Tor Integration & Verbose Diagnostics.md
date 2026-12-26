@@ -92,8 +92,8 @@ During the `2026-09-21` design discussion, the original idea was a `tracert`-sty
 
 ---
 
-## 6. Audit Observations
+## 6. Audit Observations (Status)
 
-1. **Session key prefix in `-v` (`main.go:1998`):** `vlog("session key derived via SHA-256(ECDH secret): %s (showing 8 bytes only)", shortHex(hash[:], 8))` prints the first 8 bytes (64 bits) of the active symmetric session key. Even though it is truncated, best practice is to avoid emitting any bytes of a live session key — replace with a non-secret confirmation (e.g., `derived (raw key not shown)`) or a separate domain-separated public key-confirmation tag before an external audit.
-2. **Unnecessary `GetInfo` calls when `-v` is off:** In `startTorCmd`, `t.Control.GetInfo("address")` and `t.Control.GetInfo("circuit-status")` execute whenever `t.Control != nil`, even if `verboseMode` is `false` (only printing is gated). Wrapping the block in `if verboseMode && t.Control != nil` avoids needless control-port queries during normal launches.
+1. **Resolved (`2026-12-26`, M1) — Session key prefix removed from `-v` (`main.go:performHandshake`):** `-v` now emits `session key derived via SHA-256(ECDH secret) (key material not shown)` instead of printing 8 bytes of the live session key. Verified by `TestVerboseModeDoesNotLeakSessionKey`.
+2. **Resolved (`2026-12-26`, M1) — `GetInfo` gated behind `verboseMode`:** `startTorCmd` now guards `t.Control.GetInfo("address")` and `GetInfo("circuit-status")` with `if verboseMode && t.Control != nil`.
 3. **Tor binary maintenance:** Track [Tor Project Expert Bundle](https://www.torproject.org/download/tor/) advisories and verify Tor Project GPG signatures before replacing `tor.exe` (see [[Important Reminders & Follow-Ups]]).

@@ -75,8 +75,7 @@ Implemented in `c6e539c` (`2026-08-14`), reusing the active encrypted AEAD strea
 2. **Decision:** Receiver replies with `/accept` or `/reject` (or auto-accepts if `--auto-accept` and `m.peerNick != ""`) → sends `MsgTypeFileResponse` (`0x01` / `0x00`).
 3. **Streaming:** Sender streams `32768`-byte (`32 KiB`) chunks via `sendFileChunksCmd` over `MsgTypeFileChunk`.
 4. **Progress UI:** 20-character bar (`█`/`░`), percent complete, bytes transferred/total, throughput (`formatSize`/s), and ETA (`MM:SS`).
-5. **Destination:** Receiver writes accepted files to `~/Downloads/<offer.Name>`.
-   - *Audit note:* Receiver should sanitize `filepath.Base(offer.Name)` before `filepath.Join(destDir, ...)` to prevent malicious peer-supplied path traversal outside `~/Downloads/` (tracked in [[Important Reminders & Follow-Ups]]).
+5. **Destination:** Receiver validates the offered filename with `sanitizeDownloadName()` (`filepath.Base`, rejects empty, `.`, `..`, `/`, `\`, `:`, and null bytes) before saving accepted files to `~/Downloads/<safeName>`. Unsafe filenames are rejected with `MsgTypeFileResponse` (`0x00`) and a security warning in chat *(resolved `2026-12-26`, M1; covered by `TestSanitizeDownloadName`)*.
 
 ---
 

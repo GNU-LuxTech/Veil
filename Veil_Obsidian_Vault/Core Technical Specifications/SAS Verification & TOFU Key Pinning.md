@@ -83,12 +83,9 @@ Implemented in `c73bbec` (`2026-08-23`) based on explicit UX philosophy separati
 
 ---
 
-## 5. Audit Findings (Flagged for Future Fix)
+## 5. Audit Findings (Status)
 
-1. **Missing `0x01` accept byte on two server-side paths (`main.go`):**
-   - `dialPeerCmd` blocks at `io.ReadFull(conn, status)` waiting for the listener to write `0x01` (accept) or `0x00` (reject).
-   - Manual acceptance in `StatePrompt` correctly writes `[]byte{0x01}`.
-   - However, when the **server** enters chat via `--auto-accept` (`StateLoading` → `incomingConnectionMsg`) or chooses `y` at `StateKeyMismatchWarning`, `main.go` transitions straight into `StateChat` **without** writing `[]byte{0x01}` — causing the dialer to hang waiting for the acceptance signal.
-2. **Rejecting on server-side `StateKeyMismatchWarning`:** Pressing `n`/`Esc` closes `m.conn` cleanly (returning the server to `StateMainMenu` rather than waiting for another connection), which unblocks the client with a dropped-connection error.
-3. **Non-atomic write in `SaveContacts`:** Comment states "writes the contacts map to disk atomically", while implementation calls `os.WriteFile` directly (not temp-file + `os.Rename`).
-4. **Auto-pinning gap on `StatePrompt` vs `/add`:** Unverified peers saved via `/add` store `m.peerPubB64` with `Verified: m.peerVerified` (`false`), which does establish TOFU pinning for future mismatch detection. Note that saving via Join screen `Ctrl+S` stores empty `PubKey: ""`, so pinning only starts after a verified/chat `/add` or SAS confirmation.
+1. **Resolved (`2026-12-26`, M1) — Missing `0x01`/`0x00` accept byte on server-side paths (`main.go`):** Server-side `--auto-accept` (`StateLoading` → `incomingConnectionMsg`) and `StateKeyMismatchWarning` (`y` accept / `n` reject) now explicitly write `0x01` or `0x00` so `dialPeerCmd` never hangs at `io.ReadFull(conn, status)`. Covered by `TestServerAutoAcceptAndMismatchSendsAcceptByte`.
+2. **Resolved (`2026-12-26`, M1) — Atomic writes in `SaveContacts`:** Refactored to `atomicWriteFile()` (temp file in target dir → `Chmod(0600)` → `Sync()` → `Close()` → `os.Rename`). Covered by `contacts_test.go`.
+3. **Note — Server-side reject on `StateKeyMismatchWarning`:** Pressing `n`/`Esc` writes `0x00` and closes `m.conn`, returning the server to `StateMainMenu`.
+4. **Open note — Join screen `Ctrl+S` pinning:** Saving via Join screen `Ctrl+S` stores empty `PubKey: ""`, so pinning starts after a verified/chat `/add` or SAS confirmation.

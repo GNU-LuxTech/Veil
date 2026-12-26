@@ -35,8 +35,19 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 6 entries
-> > [!abstract]- `2026-12-26` · **3 entries**
+> [!example]- **Week 4** · 2 days · 7 entries
+> > [!abstract]- `2026-12-26` · **4 entries**
+> > > [!note]- `20:05` — Created GitHub Roadmap (Project v2 #6), Logged `v1.0.0` Compat Policy & Added CI/CD Spec
+> > > - **Category:** Governance / Documentation / Release Engineering
+> > > - **Summary:** Created 6 Veil-native labels, 5 Milestones (no due dates/schedules; Phases 1–2 closed), 22 Issues (`#4`–`#16` closed historical, `#17`–`#25` open), and linked Project v2 board `#6` (`Veil Roadmap`) on `GNU-LuxTech/Veil`. Added [[CI-CD & Release Pipeline]] covering `ci.yml`, `release.yml`, offline PGP signing, and `Veil_Website` (`pgp_signed: true` + `--stub`) handoff, recorded the pre-`v1.0.0` compatibility policy, and synced technical specs for M1 fixes.
+> > > - **Affected Notes / Files:**
+> > >   - `Core Technical Specifications/CI-CD & Release Pipeline.md` — Created CI/CD & cross-repo release runbook.
+> > >   - `Master Hubs & Overview/Important Reminders & Follow-Ups.md` — Added pre-`v1.0.0` no-backwards-compatibility policy and checked off M1 items.
+> > >   - `Master Hubs & Overview/Project Summary.md` — Registered CI/CD spec (17 notes total), added workflow/test files to layout, and removed resolved `go vet` Known Issue.
+> > >   - `Core Technical Specifications/SAS Verification & TOFU Key Pinning.md`, `Tor Integration & Verbose Diagnostics.md`, `TUI Architecture & Engineering Decisions.md` — Marked M1 audit findings resolved.
+> > >   - `AGY Governance & Engineering Log/AGY - Memory.md` — Logged this update and incremented Week 4 (`2 days · 7 entries`) and `2026-12-26` (`4 entries`) counters.
+> > > - **Verification:** Verified zero due dates/schedules on GitHub Milestones, 17 vault notes registered with zero broken WikiLinks, and accurate Week/Day counters.
+> > > - **Follow-Ups:** Close M1 issues `#17` and `#18`, commit & push M1 upon approval, and proceed to M2.
 > > > [!note]- `02:01` — Amended Rule 8 (Bullet-Body Commit Template) & Added Rule 10 (Interactive Visual Explanations)
 > > > - **Category:** Governance
 > > > - **Summary:** Amended Rule 8 in [[AGY - Instructions]] to `v3` requiring concise bullet-point bodies and a canonical Conventional Commit template (with scope-splitting guidance), added Rule 10 covering on-demand and proactive `generative_ui` HTML/SVG artifacts scoped strictly to `GNU-LuxTech/Veil`, updated rule-range labels in [[Project Summary]], and incremented log counters.

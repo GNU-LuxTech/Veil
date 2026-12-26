@@ -14,40 +14,47 @@ Operational, security, release-engineering, and repository hygiene items for `GN
 
 ---
 
-## 1. Release Integrity & PGP Signing
-- [ ] Generate and publish a dedicated PGP/GPG release signing key (and document its fingerprint in root `README.md` / release announcements).
-- [ ] For every GitHub release artifact (`veil.exe` and future cross-platform binaries), generate `SHA256SUMS` and a detached signature `SHA256SUMS.asc`.
-- [ ] Verify downloaded release artifacts locally with `gpg --verify SHA256SUMS.asc SHA256SUMS` and `Get-FileHash` / `sha256sum -c` before announcing a release.
+## 1. Versioning & Compatibility Policy
+- **Pre-`v1.0.0` (Current):** **No backwards compatibility** is guaranteed until `v1.0.0` is officially released. Clean breaking changes to local vault files (`~/.veil/*`) and the wire protocol are permitted during alpha hardening (e.g., M2 KEK-DEK `vault.key` envelope and M3 directional HKDF-SHA256 padded framing).
+- **Post-`v1.0.0`:** Starting with the official `v1.0.0` release, maintain backwards compatibility (or ship explicit, documented migrations) across releases.
 
 ---
 
-## 2. Embedded `tor.exe` Maintenance
+## 2. Release Integrity & PGP Signing
+- [ ] Generate and publish a dedicated PGP/GPG release signing key (and document its fingerprint in root `README.md` / release announcements).
+- [ ] For every GitHub release artifact (`veil.exe` and future cross-platform binaries), generate `SHA256SUMS` (automated via `.github/workflows/release.yml` into a Draft Release) and attach an offline detached signature `SHA256SUMS.asc`.
+- [ ] Verify downloaded release artifacts locally with `gpg --verify SHA256SUMS.asc SHA256SUMS` and `Get-FileHash` / `sha256sum -c` before publishing and updating `Veil_Website` (`pgp_signed: true`, `--stub <slug>`). See [[CI-CD & Release Pipeline]].
+
+---
+
+## 3. Embedded `tor.exe` Maintenance
 - [ ] Track [Tor Project Expert Bundle](https://www.torproject.org/download/tor/) releases for security advisories affecting the bundled `tor.exe`.
 - [ ] Always verify the official Tor Project GPG signature on the Expert Bundle archive before replacing `tor.exe` in the repo root.
 - [ ] Record any `tor.exe` version bump, checksum, and verification test in [[AGY - Active Development Memory]].
 
 ---
 
-## 3. Security Audit Readiness & Hardening Checklist
+## 4. Security Audit Readiness & Hardening Checklist
 - [ ] Wire up the `--change-passphrase` UI flow (currently listed as a known issue in root `README.md` and [[Project Summary]]).
 - [ ] Live-test `-v` verbose diagnostic mode (`.\veil.exe -v --listen` and `.\veil.exe -v --connect <address>.onion`) and verify stderr rendering + `circuit-status` parsing without breaking Bubble Tea's alt-screen.
-- [ ] Sanitize `-v` handshake logging (`main.go:1998`) so it no longer prints 8 bytes of the derived `SHA-256(ECDH)` session key; also gate `t.Control.GetInfo` calls behind `if verboseMode && t.Control != nil` in `startTorCmd`.
-- [ ] Fix missing `0x01` acceptance-byte write on server-side `autoAccept` (`StateLoading` → `incomingConnectionMsg`) and `StateKeyMismatchWarning` (`y` continuation) flows in `main.go` so the dialer does not hang at `io.ReadFull(conn, status)`.
-- [ ] Sanitize incoming file-offer filenames with `filepath.Base(offer.Name)` in `/accept` and `autoAccept` before joining with `~/Downloads/` to prevent path traversal.
-- [ ] Fix 3 `go vet ./...` redundant trailing newlines inside `fmt.Println(...)` in `main.go:flag.Usage` (lines `1795`, `1804`, `1812`), which currently also block `go test ./...`.
+- [x] Sanitize `-v` handshake logging (`main.go:performHandshake`) so it no longer prints 8 bytes of the derived `SHA-256(ECDH)` session key; gate `t.Control.GetInfo` behind `if verboseMode && t.Control != nil` in `startTorCmd` *(M1, `2026-12-26`)*.
+- [x] Fix missing `0x01`/`0x00` acceptance-byte write on server-side `autoAccept` (`StateLoading` → `incomingConnectionMsg`) and `StateKeyMismatchWarning` flows in `main.go` *(M1, `2026-12-26`)*.
+- [x] Sanitize incoming file-offer filenames with `sanitizeDownloadName` (`filepath.Base` + separator/drive/null checks) in `/accept` and `autoAccept` *(M1, `2026-12-26`)*.
+- [x] Fix 3 `go vet ./...` redundant trailing newlines inside `fmt.Println(...)` in `main.go:flag.Usage` *(M1, `2026-12-26`)*.
+- [x] Implement atomic temp-file + `Chmod` + `Sync` + `Rename` writes in `contacts.go:SaveContacts` *(M1, `2026-12-26`)*.
 - [ ] Keep the **experimental / unaudited** disclaimer accurate across root `README.md`, [[README]], [[Project Summary]], and the Core Technical Specifications whenever cryptographic, handshake, SAS, key-pinning, or Tor behavior changes (Rule 9).
-- [ ] Clearly document that `~/.veil/contacts.json` (including pinned public keys) is currently stored in plaintext — and evaluate encrypting it at rest.
+- [ ] Clearly document that `~/.veil/contacts.json` (including pinned public keys) is currently stored in plaintext — and encrypt it via M2's KEK-DEK `vault.key` envelope.
 - [ ] Evaluate roadmap hardening items prior to external security audit:
-  - [ ] `/panic` emergency RAM wipe
-  - [ ] Traffic padding / cover traffic
-  - [ ] Binary canary / tamper detection mode
-  - [ ] Migrate session key derivation from raw `SHA-256(secret)` to domain-separated HKDF-SHA256
+  - [ ] `/panic` emergency RAM wipe (M4)
+  - [ ] Traffic padding / cover traffic (M3)
+  - [ ] Binary canary / tamper detection mode (M4)
+  - [ ] Migrate session key derivation from raw `SHA-256(secret)` to directional transcript-bound HKDF-SHA256 (M3)
   - [ ] Post-quantum / hybrid handshake review (noting current Ed25519/X25519 assumptions)
-  - [ ] Automated Go unit tests for `crypto.go` (`encryptIdentity`/`decryptIdentity`/`generateSAS`) and `contacts.go` (including legacy migration and atomic temp-file + rename writes)
+  - [x] Automated Go unit tests for `crypto.go` (`encryptIdentity`/`decryptIdentity`/`generateSAS`), `contacts.go` (including legacy migration & atomic writes), and handshake/framing/sanitization protocol logic *(M1, `2026-12-26`; expand in M2–M4)*.
 
 ---
 
-## 4. Git & Vault Hygiene Follow-Ups
+## 5. Git & Vault Hygiene Follow-Ups
 - [x] **Optional (requires explicit Rule 8 consent):** Untrack already-committed Obsidian plugin/UI files so local workspace noise stops appearing in diffs *(executed `2026-12-24` with explicit consent; staged in Git index, ready for next commit)*:
   ```powershell
   git rm -r --cached Veil_Obsidian_Vault/.obsidian

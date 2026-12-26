@@ -41,6 +41,24 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 > Entries from July–September 2026 were reconstructed on `2026-12-26` from `Veil_App` Git history (`e1362ad`–`a80602f`), uncommitted working-tree code (`main.go`), conversation summary, and saved artifacts. Per-commit automated `go vet` / `go test` outputs were not recorded at the time of those historical commits.
 
 ### 2026
+#### December
+> [!example]- **Week 4** · 1 day · 1 entry
+> > [!abstract]- `2026-12-26` · **1 entry**
+> > > [!note]- `20:05` — Completed M1: Pre-Audit Bug Fixes, Unit Tests & GitHub Actions CI/CD (`[P4.2]`, `[P4.3]`)
+> > > - **Category:** Bug Fix / Security / Build / Test
+> > > - **Summary:** Resolved all pre-audit defects (`go vet` blockers, missing server-side `0x01`/`0x00` accept-byte signaling, `-v` session-key prefix leak & `GetInfo` gating, download filename path traversal, non-atomic `SaveContacts`), added 3 Go unit test suites (`crypto_test.go`, `contacts_test.go`, `protocol_test.go`), and added `.github/workflows/ci.yml` + `release.yml`.
+> > > - **Affected Files:**
+> > >   - `main.go` — Fixed 3 redundant `\n` in `flag.Usage`; wrote `0x01`/`0x00` on server-side `autoAccept` and `StateKeyMismatchWarning`; sanitized `-v` handshake output & gated `GetInfo` behind `verboseMode`; added `sanitizeDownloadName()` used by `/accept` and `autoAccept`.
+> > >   - `contacts.go` — Added `veilDirOverride`, `veilConfigDir()`, and `atomicWriteFile()` (temp file + `Chmod(0600)` + `Sync()` + `Close()` + `Rename()`); refactored `SaveContacts` to use it.
+> > >   - `crypto_test.go`, `contacts_test.go`, `protocol_test.go` — Added unit tests for encryption/tamper rejection, SAS symmetry, legacy migration, atomic writes, path-traversal blocking, handshake/frame round-trip, `0x01`/`0x00` accept-byte signaling, and `-v` hygiene.
+> > >   - `.github/workflows/ci.yml` & `.github/workflows/release.yml` — Added push/PR CI (`go vet`, `CGO_ENABLED=1 go test -race`, Windows build, Linux→Windows cross-check) and tag-triggered Draft Release build + `SHA256SUMS`.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go build -o veil.exe .` — Passed (`exit 0`); `.\veil.exe --help` passed (`exit 0`).
+> > >   - `go test -v ./...` — Passed (`0.754s`, all tests/subtests green); local `go test -race` skipped because `CGO_ENABLED=0` and no local `gcc` is installed (CI runs `CGO_ENABLED=1 go test -race` on `windows-latest`).
+> > > - **Security / Disclaimer Impact:** Closed 4 concrete security/correctness gaps (`0x01` hang, `-v` key prefix, download path traversal, atomic contact writes). Experimental/unaudited disclaimer remains unchanged.
+> > > - **Follow-Ups:** Commit & push M1, verify green GitHub Actions CI run, then proceed to M2 (`[P3.5]` `--change-passphrase` + `[P4.4]` KEK-DEK `vault.key` envelope & encrypted `contacts.json`).
+
 #### September
 > [!example]- **Week 3** · 1 day · 1 entry
 > > [!abstract]- `2026-09-21` · **1 entry**

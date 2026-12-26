@@ -6,7 +6,7 @@ tags: [veil, summary, hub]
 status: active
 ---
 
-Related: [[README]], [[Important Reminders & Follow-Ups]], [[Cryptography & Identity Architecture]], [[SAS Verification & TOFU Key Pinning]], [[Tor Integration & Verbose Diagnostics]], [[TUI Architecture & Engineering Decisions]], [[AGY - Instructions]], [[AGY - Memory]], [[AGY - Active Development Memory]].
+Related: [[README]], [[Important Reminders & Follow-Ups]], [[Cryptography & Identity Architecture]], [[SAS Verification & TOFU Key Pinning]], [[Tor Integration & Verbose Diagnostics]], [[TUI Architecture & Engineering Decisions]], [[CI-CD & Release Pipeline]], [[AGY - Instructions]], [[AGY - Memory]], [[AGY - Active Development Memory]].
 
 # Veil — Project Summary
 
@@ -71,6 +71,9 @@ Related: [[README]], [[Important Reminders & Follow-Ups]], [[Cryptography & Iden
 
 ```text
 Veil_App/
+├── .github/workflows/
+│   ├── ci.yml                              # Push/PR CI: go vet, go test -race, Windows build & Linux cross-check
+│   └── release.yml                         # Tag-triggered Draft Release build + SHA256SUMS
 ├── .gitignore                              # Ignores binaries (except tor.exe), Tor data, **/.obsidian/, **/.trash/, secrets
 ├── README.md                               # Public GitHub README
 ├── LICENSE.md                              # GNU GPLv3 license text
@@ -79,7 +82,10 @@ Veil_App/
 ├── go.mod / go.sum                         # Go 1.26.5 module & dependency checksums
 ├── main.go                                 # Entrypoint, Bubble Tea TUI, Tor daemon, handshake, -v diagnostics & P2P session engine
 ├── crypto.go                               # Argon2id + XChaCha20-Poly1305 identity encryption & NATO SAS generation
-├── contacts.go                             # Local contact book & Ed25519 public key pinning (~/.veil/contacts.json)
+├── contacts.go                             # Local contact book, atomic writes & Ed25519 public key pinning (~/.veil/contacts.json)
+├── crypto_test.go                          # Unit tests for identity encryption & SAS generation
+├── contacts_test.go                        # Unit tests for contact CRUD, atomic writes & legacy migration
+├── protocol_test.go                        # Unit tests for filename sanitization, handshake, framing, accept-byte & -v hygiene
 ├── rsrc_windows_386.syso                   # Windows 32-bit icon/manifest resource
 ├── rsrc_windows_amd64.syso                 # Windows 64-bit icon/manifest resource
 ├── tor.exe                                 # Embedded Windows Tor binary (tracked for go:embed)
@@ -95,7 +101,8 @@ Veil_App/
     │   ├── Cryptography & Identity Architecture.md # Identity persistence, Argon2id/XChaCha20, handshake & framing
     │   ├── SAS Verification & TOFU Key Pinning.md  # VEIL-SAS-v1, interactive modal, mismatch warning & contacts.json
     │   ├── Tor Integration & Verbose Diagnostics.md # Embedded tor.exe, bine control port & -v mode
-    │   └── TUI Architecture & Engineering Decisions.md # 11-state Bubble Tea machine, splash, file transfer & ADRs
+    │   ├── TUI Architecture & Engineering Decisions.md # 11-state Bubble Tea machine, splash, file transfer & ADRs
+    │   └── CI-CD & Release Pipeline.md     # GitHub Actions CI/release workflows, offline PGP & Veil_Website handoff
     ├── Active Development/
     │   ├── AGY - Active Development Memory.md # 5-tier Go/Tor/crypto/TUI work log (with Jul–Sep 2026 backfill)
     │   └── Releases/
@@ -149,10 +156,9 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 
 ### Known Issues
 
-- **`--change-passphrase` is not yet wired up in the UI.** The CLI flag and `StateChangePassphrase` model fields exist (`ff749d7`), but `Update()` and `View()` handlers are missing.
-- **`~/.veil/contacts.json` is stored in plaintext** (including pinned Ed25519 public keys and verification status).
-- **`go vet ./...` reports 3 redundant trailing newlines** in `fmt.Println(...)` calls inside `main.go:flag.Usage` (lines `1795`, `1804`, `1812`), which also blocks `go test ./...`.
-- **Pre-audit protocol & security items** (e.g., `-v` session-key prefix, server-side `0x01` acceptance byte edge cases, receiver filename sanitization) are tracked in [[Important Reminders & Follow-Ups]].
+- **`--change-passphrase` is not yet wired up in the UI.** The CLI flag and `StateChangePassphrase` model fields exist (`ff749d7`), but `Update()` and `View()` handlers are missing *(tracked in `[P3.5]`, scheduled for M2)*.
+- **`~/.veil/contacts.json` is stored in plaintext** (including pinned Ed25519 public keys and verification status) *(tracked in `[P4.4]`, scheduled for M2)*.
+- **Pre-`v1.0.0` compatibility policy:** No backwards compatibility is guaranteed until `v1.0.0` is officially released (see [[Important Reminders & Follow-Ups]]).
 
 ---
 
@@ -212,6 +218,7 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [[SAS Verification & TOFU Key Pinning]] — `VEIL-SAS-v1` NATO code, `/sas` & `/verify` modal, TOFU mismatch warnings, and `contacts.json`.
 - [[Tor Integration & Verbose Diagnostics]] — Embedded `tor.exe`, `bine` control protocol, `-v` stderr diagnostics, and privacy-by-construction.
 - [[TUI Architecture & Engineering Decisions]] — 11-state Bubble Tea machine, splash screen, file transfer protocol, slash commands, and ADRs.
+- [[CI-CD & Release Pipeline]] — GitHub Actions CI/release workflows, offline PGP signing, and `Veil_Website` `--stub` handoff runbook.
 
 ### `Active Development/`
 - [[AGY - Active Development Memory]] — Reverse-chronological log of Go, TUI, crypto, Tor, and build work (including Jul–Sep 2026 backfill).
