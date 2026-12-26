@@ -190,6 +190,7 @@ Or skip straight past the menu with flags — handy for muscle memory or scripti
 .\veil.exe --connect <address>.onion      # join a chat
 .\veil.exe --burner-mode                  # one-time identity, nothing saved to disk
 .\veil.exe --auto-accept --listen         # auto-accept connections & files from saved contacts
+.\veil.exe --change-passphrase            # rotate master passphrase on vault.key (or use Main Menu)
 .\veil.exe --quiet                        # skip the splash screen
 .\veil.exe -v --listen                    # verbose diagnostic mode (stderr only, crypto & Tor circuit steps)
 .\veil.exe --help                         # full flag & command reference
@@ -247,8 +248,9 @@ Everything Veil writes to disk lives under `~/.veil/`, aside from files you expl
 
 | Path | What it holds | Protected by |
 | --- | --- | --- |
-| `~/.veil/identity.key` | Your Ed25519 private key | Argon2id + XChaCha20-Poly1305, behind your master passphrase — never written in `--burner-mode` |
-| `~/.veil/contacts.json` | Nickname → `.onion` address map, plus pinned public keys and verification status for contacts you've confirmed via SAS | OS file permissions only — **not encrypted** |
+| `~/.veil/vault.key` | Random 32-byte root vault key (88 bytes) | Argon2id + XChaCha20-Poly1305, behind your master passphrase — never written in `--burner-mode` |
+| `~/.veil/identity.key` | Your Ed25519 private key (104 bytes) | XChaCha20-Poly1305 (24B nonce) under `HKDF-SHA256(rootKey, "VEIL-IDENTITY-v1")` — delete to rotate `.onion` without losing contacts |
+| `~/.veil/contacts.json` | Nickname → `.onion` address map, plus pinned public keys and verification status for contacts you've confirmed via SAS | XChaCha20-Poly1305 (24B nonce) under `HKDF-SHA256(rootKey, "VEIL-CONTACTS-v1")` — encrypted at rest, mode `0600` |
 | `~/.veil/tor-listen/` | Tor daemon data, logs, and the self-extracted `tor.exe` (host role) | OS file permissions |
 | `~/.veil/tor-connect/` | Same, for the joining role | OS file permissions |
 | `~/Downloads/<filename>` | Files you accept via `/send` | OS file permissions — written the moment you `/accept` a transfer |
@@ -273,7 +275,6 @@ Veil is built on standard, well-regarded primitives — Ed25519, X25519 (ECDH), 
 - **Traffic analysis by a well-resourced observer.** Veil doesn't currently implement traffic padding or cover traffic. Someone watching both ends of a connection may still be able to tell *that* two parties are communicating, even without knowing *what* was said.
 - **Endpoint compromise.** If your device is compromised while a session is active, your messages are readable in memory, same as any application.
 - **A weak or reused master passphrase.** Argon2id makes offline brute-forcing expensive, but it can't save a passphrase that's guessable to begin with.
-- **Your contacts list**, which is stored in plaintext, pinned keys included — see [above](#what-gets-stored-where).
 - **Formal verification.** The handshake and protocol have been designed and reviewed by the author, not audited by a third party.
 
 If your threat model involves a well-resourced, state-level adversary, treat Veil as one layer of caution among several — not a complete answer on its own.
@@ -317,7 +318,10 @@ Veil is a work in progress, built as a hands-on way to learn Go alongside the pr
 - [x] Styled custom `--help` output
 - [x] SAS (Short Authentication String) manual identity verification (`/sas`, `/verify`)
 - [x] Trust-on-first-use key pinning with mismatch warning
-- [x] `-v` verbose diagnostic mode — prints handshake/encryption steps and your own Tor circuit hops (via `bine` control port) to stderr; RAM-only, never written to a log file *(implemented, live runtime test pending)*
+- [x] `-v` verbose diagnostic mode — prints handshake/encryption steps and your own Tor circuit hops (via `bine` control port) to stderr; RAM-only, never written to a log file *(live runtime test pending)*
+- [x] KEK-DEK envelope vault (`vault.key`) with HKDF-SHA256 subkeys encrypting both `identity.key` and `contacts.json` at rest
+- [x] `--change-passphrase` CLI flag and Main Menu flow (re-wraps `vault.key` atomically without rewriting identity or contacts)
+- [x] Automated Go unit tests and GitHub Actions CI/CD + Draft Release pipeline (`SHA256SUMS`)
 
 **Planned:**
 
@@ -331,8 +335,7 @@ Veil is a work in progress, built as a hands-on way to learn Go alongside the pr
 
 ## Known Issues
 
-- **`--change-passphrase` is not yet functional.** The flag and underlying state exist, but the passphrase-change flow itself isn't wired up in the UI yet — running it currently does nothing visible. Use a fresh `identity.key` by deleting the existing one in the ~/.veil/ directory in the meantime if you need to rotate your passphrase, then restart the app.
-- **your contacts file is plaintext**, and that now includes the public keys Veil pins for verified contacts. If your device is compromised, your saved contact list — and who you've verified — is readable. This is a known issue and will be fixed in a future release.
+- **Pre-`v1.0.0` format changes:** No backwards compatibility is guaranteed until `v1.0.0`. Upgrading from pre-envelope alpha builds (`v1.0.0-Alpha.3` or earlier) requires removing legacy standalone `identity.key` / plaintext `contacts.json` from `~/.veil/` before initializing `vault.key`.
 
 ---
 

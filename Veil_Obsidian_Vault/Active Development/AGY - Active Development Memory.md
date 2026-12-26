@@ -42,8 +42,23 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 1 day · 1 entry
-> > [!abstract]- `2026-12-26` · **1 entry**
+> [!example]- **Week 4** · 1 day · 2 entries
+> > [!abstract]- `2026-12-26` · **2 entries**
+> > > [!note]- `20:20` — Completed M2: KEK-DEK Envelope Vault, Encrypted `contacts.json` & `--change-passphrase` (`[P3.5]`, `[P4.4]`)
+> > > - **Category:** Crypto / Security / Feature / TUI
+> > > - **Summary:** Replaced standalone `identity.key` + plaintext `contacts.json` with a KEK-DEK envelope (`vault.key`, 88B Argon2id + XChaCha20-Poly1305) deriving independent stdlib `crypto/hkdf` subkeys (`VEIL-IDENTITY-v1`, `VEIL-CONTACTS-v1`), encrypted `contacts.json` at rest, added `ErrLegacyVaultDetected`, wired up `StateChangePassphrase` via both `--change-passphrase` and Main Menu (hidden in `--burner-mode`), and bypassed all three files in `--burner-mode`.
+> > > - **Affected Files:**
+> > >   - `vault.go` — Created KEK-DEK vault (`wipeBytes`, `sealWithKey`, `openWithKey`, `deriveSubkey`, `createVault`, `unlockVault`, `rewrapVault`, `saveEncryptedIdentity`, `loadOrCreateEncryptedIdentity`, `ErrLegacyVaultDetected`).
+> > >   - `crypto.go` — Switched to `deriveKeyBytes()` and removed legacy standalone `encryptIdentity`/`decryptIdentity`.
+> > >   - `contacts.go` — Encrypted `LoadContacts`/`SaveContacts`/`AddContact`/`RemoveContact` with `HKDF(rootKey, "VEIL-CONTACTS-v1")` + atomic writes; no-op on disk when `rootKey` is empty (`--burner-mode`).
+> > >   - `main.go` — Stored mutable `rootKey []byte` & passphrase buffers, wired `StateChangePassphrase` (`Update`/`View`, 3rd Main Menu item), updated startup checks to `vault.key` + legacy guard, and wiped buffers on `Ctrl+C`.
+> > >   - `vault_test.go`, `crypto_test.go`, `contacts_test.go`, `protocol_test.go` — Added full vault/rewrap/rotation/legacy-guard/UI tests, encrypted-contacts & zero-plaintext-on-disk assertions, and burner-mode diskless test.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test -v ./...` — Passed (`1.521s`, all 13 test suites green; local `-race` unavailable due to `CGO_ENABLED=0`, enabled on CI).
+> > >   - `go build -o veil.exe .` — Passed (`exit 0`); `.\veil.exe --help` passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Eliminated plaintext `contacts.json` exposure and enabled 1-file atomic passphrase rotation; experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Commit & push M2, then proceed to M3 (`[P4.5]` directional HKDF-SHA256 session keys & padded/jitter cover traffic).
 > > > [!note]- `20:05` — Completed M1: Pre-Audit Bug Fixes, Unit Tests & GitHub Actions CI/CD (`[P4.2]`, `[P4.3]`)
 > > > - **Category:** Bug Fix / Security / Build / Test
 > > > - **Summary:** Resolved all pre-audit defects (`go vet` blockers, missing server-side `0x01`/`0x00` accept-byte signaling, `-v` session-key prefix leak & `GetInfo` gating, download filename path traversal, non-atomic `SaveContacts`), added 3 Go unit test suites (`crypto_test.go`, `contacts_test.go`, `protocol_test.go`), and added `.github/workflows/ci.yml` + `release.yml`.

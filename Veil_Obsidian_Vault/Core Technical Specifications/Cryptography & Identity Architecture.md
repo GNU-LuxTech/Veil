@@ -40,21 +40,21 @@ To preserve Veil's privacy posture while enabling persistent contacts, three rul
 
 ---
 
-## 2. Identity-at-Rest Encryption (`crypto.go`)
+## 2. KEK-DEK Envelope Vault (`vault.go`, M2 — `2026-12-26`)
 
-- **Key Derivation Function (KDF):** `argon2.IDKey([]byte(passphrase), salt, 3, 64*1024, 4, 32)`
-  - Time cost: `3` iterations
-  - Memory cost: `64 MiB` (`64 * 1024` KiB)
-  - Parallelism: `4` threads
-  - Output key length: `32` bytes (256 bits)
-- **AEAD Cipher:** `chacha20poly1305.NewX(key)` — **XChaCha20-Poly1305** with a random `24`-byte nonce (`nonceSize = 24`) and `16`-byte Poly1305 authentication tag (`chacha20poly1305.Overhead`).
-- **On-Disk Binary Layout (`~/.veil/identity.key`, fallback `.veil-identity.key`):**
+Starting in Milestone 2 (`[P4.4]`, replacing the standalone `identity.key` + plaintext `contacts.json` alpha layout), all persistent secrets under `~/.veil/` are protected by a two-layer **KEK-DEK envelope**:
 
-```text
-[ 16-byte random salt ] | [ 24-byte random nonce ] | [ 64-byte encrypted Ed25519 privkey + 16-byte Poly1305 tag ]
-```
-
-Minimum valid file size enforced by `decryptIdentity`: `16 + 24 + 64 + 16 = 120 bytes`. Any bit flip in salt, nonce, ciphertext, or tag fails Poly1305 authentication and rejects decryption.
+1. **Master Passphrase → KEK:** `argon2.IDKey(passphrase, salt, 3, 64*1024, 4, 32)` (`t=3`, `m=64 MiB`, `p=4`, `16`-byte random salt, `32`-byte output). Passphrase and KEK slices are wiped via `wipeBytes()` (`clear()` + `runtime.KeepAlive`) immediately after use.
+2. **Root Vault Key (`~/.veil/vault.key`, `0600`, exact `88` bytes):**
+   ```text
+   [ 16B random salt ] | [ 24B random nonce ] | [ 32B encrypted random rootKey + 16B Poly1305 tag ]
+   ```
+   Encrypted with **XChaCha20-Poly1305** (`chacha20poly1305.NewX`). Changing the master passphrase (`rewrapVault`) re-wraps **only** `vault.key` atomically with a fresh salt and nonce — `identity.key` and `contacts.json` are never touched.
+3. **Domain-Separated Subkeys (`crypto/hkdf` SHA-256):**
+   - `identityKey = HKDF-SHA256(rootKey, nil, "VEIL-IDENTITY-v1", 32)` → seals **`~/.veil/identity.key`** (`[24B nonce][64B Ed25519 privkey + 16B tag]` = exact **`104` bytes**, `0600`). Deleting `identity.key` rotates `.onion` identity without losing saved contacts.
+   - `contactsKey = HKDF-SHA256(rootKey, nil, "VEIL-CONTACTS-v1", 32)` → seals **`~/.veil/contacts.json`** (`[24B nonce][JSON ciphertext + 16B tag]`, `0600`).
+4. **Burner mode (`--burner-mode`):** `rootKey` is `nil`; `vault.key`, `identity.key`, and `contacts.json` are never read or written.
+5. **Pre-`v1.0.0` guard (`ErrLegacyVaultDetected`):** If standalone `identity.key` or plaintext `contacts.json` exist without `vault.key`, Veil refuses to overwrite them and instructs the user to reset `~/.veil/`.
 
 > [!note] Reconciliation Note vs. `v1.0.0-alpha.2` Release Notes
 > The historical [[v1.0.0-alpha.2]] release notes diagrammed standard ChaCha20-Poly1305 with a `12-byte` nonce. The actual implementation in `crypto.go` uses **XChaCha20-Poly1305** (`chacha20poly1305.NewX`) with a **`24-byte` nonce** (`nonceSize = 24`), which provides a much larger nonce space against accidental reuse.

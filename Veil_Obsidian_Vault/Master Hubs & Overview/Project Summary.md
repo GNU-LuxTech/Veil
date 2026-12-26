@@ -81,10 +81,12 @@ Veil_App/
 ├── Veil_Logo.png                           # Project logo asset
 ├── go.mod / go.sum                         # Go 1.26.5 module & dependency checksums
 ├── main.go                                 # Entrypoint, Bubble Tea TUI, Tor daemon, handshake, -v diagnostics & P2P session engine
-├── crypto.go                               # Argon2id + XChaCha20-Poly1305 identity encryption & NATO SAS generation
-├── contacts.go                             # Local contact book, atomic writes & Ed25519 public key pinning (~/.veil/contacts.json)
-├── crypto_test.go                          # Unit tests for identity encryption & SAS generation
-├── contacts_test.go                        # Unit tests for contact CRUD, atomic writes & legacy migration
+├── vault.go                                # KEK-DEK envelope vault (vault.key), HKDF subkeys, encrypted identity.key & wipeBytes
+├── crypto.go                               # Argon2id KDF & NATO SAS generation (VEIL-SAS-v1)
+├── contacts.go                             # Encrypted local contact book, atomic writes & Ed25519 key pinning (~/.veil/contacts.json)
+├── vault_test.go                           # Unit tests for vault.key, rewrap, identity rotation, legacy guard & passphrase UI flow
+├── crypto_test.go                          # Unit tests for Argon2id derivation & SAS generation
+├── contacts_test.go                        # Unit tests for encrypted contacts CRUD, tamper rejection & burner mode
 ├── protocol_test.go                        # Unit tests for filename sanitization, handshake, framing, accept-byte & -v hygiene
 ├── rsrc_windows_386.syso                   # Windows 32-bit icon/manifest resource
 ├── rsrc_windows_amd64.syso                 # Windows 64-bit icon/manifest resource
@@ -122,8 +124,9 @@ Veil_App/
 ### Component Breakdown
 
 - **`main.go`** — Bubble Tea TUI state machine (11 states), hybrid CLI/TUI flag dispatch (`--listen`, `--connect`, `--burner-mode`, `--auto-accept`, `--quiet`, `--change-passphrase`, `-v`, `--help`/`-h`), embedded Tor daemon lifecycle via `cretz/bine`, stderr-only `-v` diagnostic logger (`vlog()`), Ed25519-authenticated X25519 handshake (`performHandshake`), automatic `.onion` binding check (MITM detection), length-prefixed XChaCha20-Poly1305 message/file-transfer framing (`sendFrame`/`startReader`), and slash commands (`/help`, `/sas`, `/verify`, `/add`, `/remove`, `/send`, `/accept`, `/reject`). See [[TUI Architecture & Engineering Decisions]] and [[Tor Integration & Verbose Diagnostics]].
-- **`crypto.go`** — Encrypts/decrypts `~/.veil/identity.key` using Argon2id (`Time=3`, `Memory=64 MiB`, `Threads=4`, `KeyLen=32`) with random 16-byte salt and 24-byte nonce under XChaCha20-Poly1305; computes domain-separated (`VEIL-SAS-v1`) 4-token NATO-phonetic SAS codes and 8-byte hex fingerprints from sorted Ed25519 public keys and the ECDH shared secret. See [[Cryptography & Identity Architecture]].
-- **`contacts.go`** — Manages `~/.veil/contacts.json` (mode `0600`) storing nickname, `.onion` address, base64-encoded pinned Ed25519 `PubKey`, and `Verified` flag (with backward-compatible migration from legacy `map[string]string` files). Stored in **plaintext**. See [[SAS Verification & TOFU Key Pinning]].
+- **`vault.go`** — KEK-DEK envelope vault managing `~/.veil/vault.key` (88B, Argon2id + XChaCha20-Poly1305), deriving independent HKDF-SHA256 subkeys (`VEIL-IDENTITY-v1`, `VEIL-CONTACTS-v1`), encrypting `identity.key` (104B) and supporting 1-file atomic `rewrapVault()`, identity rotation without losing contacts, and `wipeBytes()`.
+- **`crypto.go`** — Provides Argon2id (`Time=3`, `Memory=64 MiB`, `Threads=4`, `KeyLen=32`) key derivation (`deriveKeyBytes`) and domain-separated (`VEIL-SAS-v1`) 4-token NATO-phonetic SAS codes & 8-byte hex fingerprints.
+- **`contacts.go`** — Manages encrypted `~/.veil/contacts.json` (XChaCha20-Poly1305, 24B nonce, mode `0600`, atomic writes) storing nickname, `.onion` address, pinned Ed25519 `PubKey`, and `Verified` flag (disabled on disk in `--burner-mode`). See [[SAS Verification & TOFU Key Pinning]].
 
 ### Connection Workflow
 
@@ -142,7 +145,7 @@ Veil_App/
 ### Storage & Ephemerality
 
 - **RAM only:** Chat messages, ephemeral X25519 keys, ECDH shared secrets, and active session keys.
-- **Disk (`~/.veil/`):** `identity.key` (passphrase-encrypted, skipped in `--burner-mode`), `contacts.json` (plaintext, `0600`), `tor-listen/` & `tor-connect/` (extracted `tor.exe`, data, `tor.log`).
+- **Disk (`~/.veil/`):** `vault.key` (88B Argon2id + XChaCha20-Poly1305), `identity.key` (104B encrypted), `contacts.json` (encrypted, `0600`) — all skipped in `--burner-mode` — plus `tor-listen/` & `tor-connect/` (extracted `tor.exe`, data, `tor.log`).
 - **Disk (user-accepted transfers):** `~/Downloads/<filename>`.
 
 ### Threat Model Summary
@@ -156,9 +159,7 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 
 ### Known Issues
 
-- **`--change-passphrase` is not yet wired up in the UI.** The CLI flag and `StateChangePassphrase` model fields exist (`ff749d7`), but `Update()` and `View()` handlers are missing *(tracked in `[P3.5]`, scheduled for M2)*.
-- **`~/.veil/contacts.json` is stored in plaintext** (including pinned Ed25519 public keys and verification status) *(tracked in `[P4.4]`, scheduled for M2)*.
-- **Pre-`v1.0.0` compatibility policy:** No backwards compatibility is guaranteed until `v1.0.0` is officially released (see [[Important Reminders & Follow-Ups]]).
+- **Pre-`v1.0.0` compatibility policy:** No backwards compatibility is guaranteed until `v1.0.0` is officially released (see [[Important Reminders & Follow-Ups]]). Upgrading from pre-envelope alpha builds (`v1.0.0-Alpha.3` or earlier) requires removing legacy standalone `identity.key` / plaintext `contacts.json` from `~/.veil/` before initializing `vault.key`.
 
 ---
 
@@ -185,12 +186,13 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [x] Contact alias system (local nickname → onion address mapping, `Ctrl+S`/`Ctrl+D` UI) (`fe82fcd`, `1533b75`)
 - [x] `--auto-accept` whitelist for trusted addresses (`4fa152e`)
 - [x] `--help` flag with styled usage output (`c6e539c`)
-- [ ] `--change-passphrase` flag to change master passphrase without resetting identity key *(partial: flag & `StateChangePassphrase` scaffolded in `ff749d7`; TUI `Update`/`View` handlers pending)*
-- [x] `-v` verbose diagnostic mode (crypto step tracing, Tor circuit relay fingerprints via `bine` control protocol; *implemented in uncommitted `main.go`, live runtime test pending*)
+- [x] `--change-passphrase` flag & Main Menu flow to re-wrap `vault.key` without rewriting identity or contacts *(completed `2026-12-26`, M2, `[P3.5]`)*
+- [x] `-v` verbose diagnostic mode (crypto step tracing, Tor circuit relay fingerprints via `bine` control protocol; *live runtime test pending*)
 
 ### Phase 4 — Hardening
 - [x] Peer identity verification (SAS / Short Authentication String fingerprinting with NATO alphabet & digits) (`c73bbec`)
 - [x] Trust-on-First-Use (TOFU) key pinning & key mismatch detection warning (`c73bbec`)
+- [x] KEK-DEK envelope vault (`vault.key`) & encrypted `contacts.json` at rest *(completed `2026-12-26`, M2, `[P4.4]`)*
 - [ ] Anti cold boot attack `/panic` command RAM wipe
 - [ ] Traffic padding (resist timing analysis)
 - [ ] Canary mode (detect if binary has been tampered)

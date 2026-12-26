@@ -35,8 +35,18 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 7 entries
-> > [!abstract]- `2026-12-26` · **4 entries**
+> [!example]- **Week 4** · 2 days · 8 entries
+> > [!abstract]- `2026-12-26` · **5 entries**
+> > > [!note]- `20:20` — Synced Docs & Vault Specs for M2 Envelope Vault and `--change-passphrase`
+> > > - **Category:** Documentation / Governance
+> > > - **Summary:** Updated root and vault `README.md`, [[Project Summary]], [[Cryptography & Identity Architecture]], and [[Important Reminders & Follow-Ups]] to document the M2 KEK-DEK `vault.key` envelope, encrypted `contacts.json`, working `--change-passphrase` flow, and closed Phase 3 roadmap status.
+> > > - **Affected Notes / Files:**
+> > >   - `README.md` & `Master Hubs & Overview/README.md` — Updated storage table, roadmap, and closed both old Known Issues (replaced with pre-`v1.0.0` envelope reset notice).
+> > >   - `Master Hubs & Overview/Project Summary.md` — Checked off `--change-passphrase` and `[P4.4]`, added `vault.go`/`vault_test.go`.
+> > >   - `Core Technical Specifications/Cryptography & Identity Architecture.md` — Updated Section 2 to KEK-DEK envelope layout (`vault.key` 88B, `identity.key` 104B, `contacts.json`).
+> > >   - `Master Hubs & Overview/Important Reminders & Follow-Ups.md` — Checked off `[P3.5]` and `[P4.4]`.
+> > > - **Verification:** Confirmed zero broken WikiLinks, accurate Week/Day counters, and consistent cross-doc status.
+> > > - **Follow-Ups:** Close GitHub issues `#19`, `#20`, and Milestone `#3` (`Phase 3`); commit & push M2 upon approval.
 > > > [!note]- `20:05` — Created GitHub Roadmap (Project v2 #6), Logged `v1.0.0` Compat Policy & Added CI/CD Spec
 > > > - **Category:** Governance / Documentation / Release Engineering
 > > > - **Summary:** Created 6 Veil-native labels, 5 Milestones (no due dates/schedules; Phases 1–2 closed), 22 Issues (`#4`–`#16` closed historical, `#17`–`#25` open), and linked Project v2 board `#6` (`Veil Roadmap`) on `GNU-LuxTech/Veil`. Added [[CI-CD & Release Pipeline]] covering `ci.yml`, `release.yml`, offline PGP signing, and `Veil_Website` (`pgp_signed: true` + `--stub`) handoff, recorded the pre-`v1.0.0` compatibility policy, and synced technical specs for M1 fixes.

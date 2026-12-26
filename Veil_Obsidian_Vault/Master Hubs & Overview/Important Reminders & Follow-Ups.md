@@ -35,7 +35,8 @@ Operational, security, release-engineering, and repository hygiene items for `GN
 ---
 
 ## 4. Security Audit Readiness & Hardening Checklist
-- [ ] Wire up the `--change-passphrase` UI flow (currently listed as a known issue in root `README.md` and [[Project Summary]]).
+- [x] Wire up the `--change-passphrase` UI flow (CLI flag + Main Menu) and re-wrap `vault.key` atomically *(M2, `2026-12-26`, `[P3.5]`)*
+- [x] Encrypt `~/.veil/contacts.json` at rest via M2's KEK-DEK `vault.key` envelope (`HKDF-SHA256(rootKey, "VEIL-CONTACTS-v1")` + XChaCha20-Poly1305) *(M2, `2026-12-26`, `[P4.4]`)*
 - [ ] Live-test `-v` verbose diagnostic mode (`.\veil.exe -v --listen` and `.\veil.exe -v --connect <address>.onion`) and verify stderr rendering + `circuit-status` parsing without breaking Bubble Tea's alt-screen.
 - [x] Sanitize `-v` handshake logging (`main.go:performHandshake`) so it no longer prints 8 bytes of the derived `SHA-256(ECDH)` session key; gate `t.Control.GetInfo` behind `if verboseMode && t.Control != nil` in `startTorCmd` *(M1, `2026-12-26`)*.
 - [x] Fix missing `0x01`/`0x00` acceptance-byte write on server-side `autoAccept` (`StateLoading` → `incomingConnectionMsg`) and `StateKeyMismatchWarning` flows in `main.go` *(M1, `2026-12-26`)*.
@@ -43,7 +44,6 @@ Operational, security, release-engineering, and repository hygiene items for `GN
 - [x] Fix 3 `go vet ./...` redundant trailing newlines inside `fmt.Println(...)` in `main.go:flag.Usage` *(M1, `2026-12-26`)*.
 - [x] Implement atomic temp-file + `Chmod` + `Sync` + `Rename` writes in `contacts.go:SaveContacts` *(M1, `2026-12-26`)*.
 - [ ] Keep the **experimental / unaudited** disclaimer accurate across root `README.md`, [[README]], [[Project Summary]], and the Core Technical Specifications whenever cryptographic, handshake, SAS, key-pinning, or Tor behavior changes (Rule 9).
-- [ ] Clearly document that `~/.veil/contacts.json` (including pinned public keys) is currently stored in plaintext — and encrypt it via M2's KEK-DEK `vault.key` envelope.
 - [ ] Evaluate roadmap hardening items prior to external security audit:
   - [ ] `/panic` emergency RAM wipe (M4)
   - [ ] Traffic padding / cover traffic (M3)
