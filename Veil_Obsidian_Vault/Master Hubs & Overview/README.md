@@ -283,7 +283,7 @@ Veil is built on standard, well-regarded primitives — Ed25519, X25519 (ECDH), 
 
 **What it does *not* (yet) protect against:**
 
-- **Traffic analysis by a well-resourced observer.** Veil doesn't currently implement traffic padding or cover traffic. Someone watching both ends of a connection may still be able to tell *that* two parties are communicating, even without knowing *what* was said.
+- **Traffic analysis resistance (improved, not absolute).** Veil pads chat/control frames to `512`-byte buckets, file chunks to fixed `32 KiB` frames, and injects randomized-jitter dummy cover frames (`3s`–`12s`). This obscures message sizes and casual burst timing, but does **not** guarantee full constant-rate anonymity against a global passive adversary watching both endpoints.
 - **Endpoint compromise.** If your device is compromised while a session is active, your messages are readable in memory, same as any application.
 - **A weak or reused master passphrase.** Argon2id makes offline brute-forcing expensive, but it can't save a passphrase that's guessable to begin with.
 - **Formal verification.** The handshake and protocol have been designed and reviewed by the author, not audited by a third party.
@@ -333,11 +333,12 @@ Veil is a work in progress, built as a hands-on way to learn Go alongside the pr
 - [x] KEK-DEK envelope vault (`vault.key`) with HKDF-SHA256 subkeys encrypting both `identity.key` and `contacts.json` at rest
 - [x] `--change-passphrase` CLI flag and Main Menu flow (re-wraps `vault.key` atomically without rewriting identity or contacts)
 - [x] Automated Go unit tests and GitHub Actions CI/CD + Draft Release pipeline (`SHA256SUMS`)
+- [x] Directional transcript-bound HKDF-SHA256 session keys (`VEIL-SESSION-C2S-v2` / `VEIL-SESSION-S2C-v2`)
+- [x] Traffic padding (`512B` buckets for chat/control, fixed `32 KiB` file chunks) with randomized-jitter dummy cover frames (`MsgTypeDummy`)
 
 **Planned:**
 
 - [ ] `--panic` — emergency command to wipe in-memory session state on a cold-boot-style threat
-- [ ] Traffic padding / cover traffic
 - [ ] Canary mode (detect binary tampering)
 - [ ] Cross-platform builds — Linux, macOS, Android (Termux)
 - [ ] Independent security audit

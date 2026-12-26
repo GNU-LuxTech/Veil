@@ -46,9 +46,9 @@ Operational, security, release-engineering, and repository hygiene items for `GN
 - [ ] Keep the **experimental / unaudited** disclaimer accurate across root `README.md`, [[README]], [[Project Summary]], and the Core Technical Specifications whenever cryptographic, handshake, SAS, key-pinning, or Tor behavior changes (Rule 9).
 - [ ] Evaluate roadmap hardening items prior to external security audit:
   - [ ] `/panic` emergency RAM wipe (M4)
-  - [ ] Traffic padding / cover traffic (M3)
+  - [x] Traffic padding (`512B` / `32 KiB` CSPRNG padding) + randomized-jitter `MsgTypeDummy` cover frames *(M3, `2026-12-26`, `[P4.5]`)*
   - [ ] Binary canary / tamper detection mode (M4)
-  - [ ] Migrate session key derivation from raw `SHA-256(secret)` to directional transcript-bound HKDF-SHA256 (M3)
+  - [x] Migrate session key derivation from raw `SHA-256(secret)` to directional transcript-bound HKDF-SHA256 *(M3, `2026-12-26`, `[P4.5]`)*
   - [ ] Post-quantum / hybrid handshake review (noting current Ed25519/X25519 assumptions)
   - [x] Automated Go unit tests for `crypto.go` (`encryptIdentity`/`decryptIdentity`/`generateSAS`), `contacts.go` (including legacy migration & atomic writes), and handshake/framing/sanitization protocol logic *(M1, `2026-12-26`; expand in M2–M4)*.
 

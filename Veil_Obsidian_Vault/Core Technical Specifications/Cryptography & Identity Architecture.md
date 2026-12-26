@@ -88,38 +88,40 @@ sequenceDiagram
 3. **128-byte payload exchange:** Concatenation `[32B X25519 pub][32B Ed25519 pub][64B Ed25519 sig]`. Client writes first and reads second; server reads first and writes second.
 4. **Signature verification:** Verify peer's Ed25519 signature over their ephemeral X25519 public key (`ed25519.Verify`). Abort on failure.
 5. **Key agreement:** Perform X25519 ECDH (`priv.ECDH(peerKey)`) to derive the shared secret.
-6. **Session key derivation:** Compute `hash := sha256.Sum256(secret)` to produce the 32-byte symmetric session key.
-7. **AEAD initialization:** Construct `chacha20poly1305.NewX(hash[:])` (24-byte nonce).
+6. **Session key derivation (`crypto.go:deriveSessionKeys`, M3 — `2026-12-26`):** Computes a transcript salt `SHA-256("VEIL-SESSION-SALT-v2" || sorted(ephemeralPubs) || sorted(edPubs))`, then derives two distinct directional 32-byte keys via stdlib `crypto/hkdf` (SHA-256): `VEIL-SESSION-C2S-v2` (client→server) and `VEIL-SESSION-S2C-v2` (server→client). Separate directional keys prevent intra-session reflection attacks. Raw ECDH `secret` and derived key slices are wiped via `wipeBytes()`.
+7. **AEAD initialization:** Constructs independent `chacha20poly1305.NewX` send/receive ciphers wrapped inside `sessionConn` (`framing.go`, 24-byte nonce).
 8. **Onion binding & SAS:** Derive the peer's v3 `.onion` ID via `torutil.OnionServiceIDFromV3PublicKey(torutil_ed25519.PublicKey(peerEdPub))`, compute the NATO SAS code & hex fingerprint (`generateSAS`), and base64-encode `peerEdPub` for TOFU pinning.
    - **Dialer MITM check (`dialPeerCmd`):** If `peerAddress != targetAddress`, abort immediately with `MITM DETECTED!`.
-   - **Listener acceptance byte:** After handshake, `dialPeerCmd` blocks reading 1 byte (`0x01` accept / `0x00` reject). On manual acceptance in `StatePrompt`, the listener writes `0x01` (or `0x00` on reject).
+   - **Listener acceptance byte:** After handshake, `dialPeerCmd` blocks reading 1 byte (`0x01` accept / `0x00` reject). Manual acceptance, server-side `autoAccept`, and `StateKeyMismatchWarning` all write `0x01` / `0x00` explicitly.
 
 ---
 
-## 4. Encrypted Wire Framing (`sendFrame` / `startReader`)
+## 4. Padded Encrypted Wire Framing & Cover Traffic (`framing.go`, M3)
 
-All post-handshake traffic — chat messages and file transfers alike — shares one length-prefixed AEAD framing format:
+All post-handshake traffic shares one serialized, padded AEAD framing format:
 
 ```text
-[ 2-byte BigEndian uint16 frameLen ] [ 24-byte random nonce ] [ XChaCha20-Poly1305(msgType || payload) + 16-byte tag ]
+Wire:      [ 2B BigEndian frameLen ] [ 24B random nonce ] [ XChaCha20-Poly1305(paddedPlaintext) + 16B tag ]
+Plaintext: [ 1B msgType ] [ 2B BigEndian realLen ] [ payload (realLen bytes) ] [ CSPRNG random padding ]
 ```
 
-| `msgType` | Constant | Payload |
-| :---: | :--- | :--- |
-| `0x00` | `MsgTypeChat` | Raw UTF-8 chat message bytes (textarea capped at `4096` chars) |
-| `0x01` | `MsgTypeFileOffer` | JSON `{"name": "<filename>", "size": <int64>}` |
-| `0x02` | `MsgTypeFileResponse` | Single byte: `0x01` (accept) or `0x00` (reject) |
-| `0x03` | `MsgTypeFileChunk` | Raw file bytes in `32768`-byte (`32 KiB`) chunks |
+| `msgType` | Constant | Plaintext Padding Rule | Wire Size |
+| :---: | :--- | :--- | :--- |
+| `0x00` | `MsgTypeChat` | Next multiple of `512` bytes | `554B` (≤509B), `1066B`, … |
+| `0x01` | `MsgTypeFileOffer` | Next multiple of `512` bytes | `554B`, … |
+| `0x02` | `MsgTypeFileResponse` | `512` bytes | `554B` |
+| `0x03` | `MsgTypeFileChunk` | Fixed `3 + 32768 = 32771` bytes | **`32813B`** (even partial tail chunk) |
+| `0x04` | `MsgTypeDummy` | `512` bytes (silently discarded on read) | `554B` |
 
-- Maximum encrypted frame size is bounded by `uint16` (`65535` bytes), comfortably accommodating `32768` + `1` (type) + `24` (nonce) + `16` (tag) = `32809` bytes per file chunk.
-- On any `aead.Open` failure, `startReader` discards the frame and appends `[Decryption failed — tampering detected?]` to the chat viewport.
+- **Cover traffic:** `StartCoverTraffic(3s, 12s)` emits `MsgTypeDummy` frames at cryptographically uniform random intervals (`crypto/rand.Int`) while a session is active, serialized via `writeMu` and cleanly stopped on disconnect.
+- **Tamper handling:** Any AEAD or padding-bounds failure returns `ErrFrameTampered`, flagging `[Decryption failed — tampering detected?]` without dropping the session.
 
 ---
 
 ## 5. Audit Observations & Hardening Gaps
 
-- **Key derivation:** `performHandshake` hashes the ECDH secret directly with `sha256.Sum256(secret)`. Consider migrating to domain-separated **HKDF-SHA256** (binding protocol version and role/transcript) prior to an external audit.
-- **Plaintext contacts store:** `~/.veil/contacts.json` (including pinned Ed25519 public keys) is currently unencrypted (see [[SAS Verification & TOFU Key Pinning]]).
-- **No RAM zeroing yet:** Ephemeral private keys, shared secrets, passphrases, and chat buffers are not explicitly scrubbed from memory (tracked under Phase 4 `/panic` cold-boot defense).
-- **Verbose session-key prefix leak:** `-v` currently logs 8 bytes of the derived `SHA-256(ECDH)` session key (tracked in [[Tor Integration & Verbose Diagnostics]] and [[Important Reminders & Follow-Ups]]).
-- **Server-side acceptance byte edge case:** See [[SAS Verification & TOFU Key Pinning#5. Audit Findings]] regarding `autoAccept` and `StateKeyMismatchWarning` flows.
+- **Resolved (`2026-12-26`, M3):** Raw `SHA-256(secret)` replaced with transcript-bound directional HKDF-SHA256 (`C2S` / `S2C`).
+- **Resolved (`2026-12-26`, M2):** Plaintext `contacts.json` replaced by KEK-DEK envelope encryption (`vault.key` → `VEIL-CONTACTS-v1`).
+- **Resolved (`2026-12-26`, M1):** `-v` session-key prefix removed and server-side `0x01`/`0x00` acceptance bytes fixed.
+- **Open (M4):** Full `/panic` emergency RAM wipe (`F12` + opt-in `--shred`) and Canary Mode (`canary.sha256` + extracted `tor.exe` SHA-256 verification).
+- **Honest traffic-analysis caveat:** `512B`/`32 KiB` padding + `3s`–`12s` jitter cover frames mitigate packet-size and casual burst analysis, not a global passive adversary measuring long-term session correlation.

@@ -82,7 +82,8 @@ Veil_App/
 ├── go.mod / go.sum                         # Go 1.26.5 module & dependency checksums
 ├── main.go                                 # Entrypoint, Bubble Tea TUI, Tor daemon, handshake, -v diagnostics & P2P session engine
 ├── vault.go                                # KEK-DEK envelope vault (vault.key), HKDF subkeys, encrypted identity.key & wipeBytes
-├── crypto.go                               # Argon2id KDF & NATO SAS generation (VEIL-SAS-v1)
+├── framing.go                              # Padded AEAD framing (512B / 32 KiB), directional sessionConn & jitter cover traffic
+├── crypto.go                               # Argon2id KDF, directional HKDF-SHA256 session keys & NATO SAS generation (VEIL-SAS-v1)
 ├── contacts.go                             # Encrypted local contact book, atomic writes & Ed25519 key pinning (~/.veil/contacts.json)
 ├── vault_test.go                           # Unit tests for vault.key, rewrap, identity rotation, legacy guard & passphrase UI flow
 ├── crypto_test.go                          # Unit tests for Argon2id derivation & SAS generation
@@ -194,7 +195,7 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [x] Trust-on-First-Use (TOFU) key pinning & key mismatch detection warning (`c73bbec`)
 - [x] KEK-DEK envelope vault (`vault.key`) & encrypted `contacts.json` at rest *(completed `2026-12-26`, M2, `[P4.4]`)*
 - [ ] Anti cold boot attack `/panic` command RAM wipe
-- [ ] Traffic padding (resist timing analysis)
+- [x] Directional HKDF-SHA256 session keys & traffic padding (`512B` / `32 KiB` + jitter `MsgTypeDummy` cover frames) *(completed `2026-12-26`, M3, `[P4.5]`)*
 - [ ] Canary mode (detect if binary has been tampered)
 - [ ] External security audit
 

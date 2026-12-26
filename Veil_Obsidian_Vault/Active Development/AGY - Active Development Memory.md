@@ -42,8 +42,22 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 1 day · 2 entries
-> > [!abstract]- `2026-12-26` · **2 entries**
+> [!example]- **Week 4** · 1 day · 3 entries
+> > [!abstract]- `2026-12-26` · **3 entries**
+> > > [!note]- `20:28` — Completed M3: Directional HKDF-SHA256 Session Keys & Padded/Jitter Cover Traffic (`[P4.5]`)
+> > > - **Category:** Crypto / Security / Feature
+> > > - **Summary:** Replaced raw `SHA-256(secret)` with transcript-bound directional HKDF-SHA256 ciphers (`VEIL-SESSION-SALT-v2`, `VEIL-SESSION-C2S-v2`, `VEIL-SESSION-S2C-v2`) preventing reflection attacks, added `framing.go` (`sessionConn` with `512B` chat/control buckets, fixed `32 KiB` file chunks, CSPRNG padding, `writeMu`, `ErrFrameTampered`, and `3s`–`12s` `MsgTypeDummy` jitter cover traffic), and added a nil-safe guard in `startReader`.
+> > > - **Affected Files:**
+> > >   - `crypto.go` — Added `deriveSessionKeys()` with sorted transcript salt and directional stdlib `crypto/hkdf` derivation.
+> > >   - `framing.go` — Created `sessionConn`, `MsgTypeDummy`, `ErrFrameTampered`, `padPlaintext`/`unpadPlaintext`, `SendFrame`/`ReadFrame`, and `StartCoverTraffic`/`StopCoverTraffic`.
+> > >   - `main.go` — Migrated session handling to `*sessionConn`, started/stopped cover traffic on session lifecycle, wiped `secret`, silently discarded `MsgTypeDummy`, and guarded `startReader(nil)`.
+> > >   - `protocol_test.go` — Added `TestDirectionalHKDFRejectsReflection`, `TestPaddedFramingUniformWireSizes`, and `TestCoverTrafficSilentDiscardAndConcurrency`.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test -v ./...` — Passed (`1.350s`, all 16 test suites green).
+> > >   - `go build -o veil.exe .` — Passed (`exit 0`); M2 CI run `51996600258` green on GitHub Actions.
+> > > - **Security / Disclaimer Impact:** Eliminated reflection/key-reuse risk across directions and obscured packet lengths/casual timing. Experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Commit & push M3, then execute M4 (`[P4.6]` `/panic` RAM wipe + `F12` + Canary Mode).
 > > > [!note]- `20:20` — Completed M2: KEK-DEK Envelope Vault, Encrypted `contacts.json` & `--change-passphrase` (`[P3.5]`, `[P4.4]`)
 > > > - **Category:** Crypto / Security / Feature / TUI
 > > > - **Summary:** Replaced standalone `identity.key` + plaintext `contacts.json` with a KEK-DEK envelope (`vault.key`, 88B Argon2id + XChaCha20-Poly1305) deriving independent stdlib `crypto/hkdf` subkeys (`VEIL-IDENTITY-v1`, `VEIL-CONTACTS-v1`), encrypted `contacts.json` at rest, added `ErrLegacyVaultDetected`, wired up `StateChangePassphrase` via both `--change-passphrase` and Main Menu (hidden in `--burner-mode`), and bypassed all three files in `--burner-mode`.

@@ -35,8 +35,18 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 8 entries
-> > [!abstract]- `2026-12-26` · **5 entries**
+> [!example]- **Week 4** · 2 days · 9 entries
+> > [!abstract]- `2026-12-26` · **6 entries**
+> > > [!note]- `20:28` — Synced Docs & Vault Specs for M3 HKDF-SHA256 & Traffic Padding
+> > > - **Category:** Documentation / Governance
+> > > - **Summary:** Updated root and vault `README.md`, [[Project Summary]], [[Cryptography & Identity Architecture]], and [[Important Reminders & Follow-Ups]] for M3's directional HKDF-SHA256 session keys, `512B`/`32 KiB` CSPRNG padding, and randomized-jitter `MsgTypeDummy` cover traffic.
+> > > - **Affected Notes / Files:**
+> > >   - `README.md` & `Master Hubs & Overview/README.md` — Checked off HKDF + traffic padding and replaced outdated traffic-analysis note with accurate caveat.
+> > >   - `Master Hubs & Overview/Project Summary.md` — Added `framing.go` to layout and checked off `[P4.5]`.
+> > >   - `Core Technical Specifications/Cryptography & Identity Architecture.md` — Updated Sections 3–5 with directional HKDF and padded wire frame table.
+> > >   - `Master Hubs & Overview/Important Reminders & Follow-Ups.md` — Checked off HKDF-SHA256 and traffic padding.
+> > > - **Verification:** Confirmed zero broken WikiLinks and accurate Week/Day counters.
+> > > - **Follow-Ups:** Close GitHub issue `#21` (`[P4.5]`), commit & push M3 upon approval, then proceed to M4.
 > > > [!note]- `20:20` — Synced Docs & Vault Specs for M2 Envelope Vault and `--change-passphrase`
 > > > - **Category:** Documentation / Governance
 > > > - **Summary:** Updated root and vault `README.md`, [[Project Summary]], [[Cryptography & Identity Architecture]], and [[Important Reminders & Follow-Ups]] to document the M2 KEK-DEK `vault.key` envelope, encrypted `contacts.json`, working `--change-passphrase` flow, and closed Phase 3 roadmap status.
