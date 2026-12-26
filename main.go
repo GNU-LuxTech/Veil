@@ -267,10 +267,11 @@ type uiModel struct {
 	changePassFromMenu bool
 	menuStatusMsg      string
 	// Flags & Configuration
-	burnerMode bool
-	autoAccept bool
-	quietMode  bool
-	nextState  appState // State to transition to after splash screen finishes
+	burnerMode    bool
+	autoAccept    bool
+	quietMode     bool
+	copyStatusMsg string
+	nextState     appState // State to transition to after splash screen finishes
 
 	// File transfer state
 	pendingOffer    *FileOfferPayload
@@ -835,6 +836,16 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spinner, cmd = m.spinner.Update(msg)
 
 		switch msg := msg.(type) {
+		case tea.KeyMsg:
+			if m.isServer && m.onion != nil && strings.ToLower(msg.String()) == "c" {
+				if err := copyClipboardFunc(m.onion.ID + ".onion"); err != nil {
+					m.copyStatusMsg = errorStyle.Render("Clipboard copy failed: " + err.Error())
+				} else {
+					m.copyStatusMsg = cmdStyle.Render("✓ Copied .onion safely (excluded from Win+V & Cloud Clipboard)")
+				}
+				return m, cmd
+			}
+
 		case torStartedMsg:
 			m.t = msg.tor
 			if m.isServer {
@@ -846,6 +857,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case onionCreatedMsg:
 			m.onion = msg.onion
+			m.copyStatusMsg = ""
 			m.loadingMsg = "Listening at " + msg.onion.ID + ".onion\nWaiting for connections..."
 			return m, tea.Batch(cmd, acceptConnectionCmd(msg.onion, m.myIdentity))
 
@@ -858,6 +870,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.peerPubB64 = msg.peerPubB64
 			m.keyMismatchDetected = false
 			m.peerVerified = false
+			m.copyStatusMsg = ""
 
 			// Check if incoming peer matches a contact
 			if c := LookupContact(m.contacts, m.peerAddress); c != nil {
@@ -906,6 +919,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.peerPubB64 = msg.peerPubB64
 			m.keyMismatchDetected = false
 			m.peerVerified = false
+			m.copyStatusMsg = ""
 
 			// Check if connected peer is in contacts
 			if c := LookupContact(m.contacts, m.peerAddress); c != nil {
@@ -1069,14 +1083,43 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						"  /help            Show this help message\n" +
 						"  /sas             Display NATO Short Authentication String (SAS)\n" +
 						"  /verify          Display NATO SAS & fingerprint verification instructions\n" +
+						"  /copy            Copy your .onion safely (excluded from Win+V & Cloud Clipboard)\n" +
+						"  /copy peer       Copy peer's .onion safely (excluded from Win+V & Cloud Clipboard)\n" +
 						"  /add <name>      Save current peer to contacts\n" +
 						"  /remove <name>   Remove a contact by nickname\n" +
 						"  /send <path>     Transfer a file to active peer\n" +
 						"  /accept          Accept an incoming file offer\n" +
 						"  /reject          Reject an incoming file offer\n" +
-						"  /panic           Emergency RAM wipe, kill Tor, clear scrollback & exit (also F12)\n" +
-						"  /panic --shred   Emergency RAM wipe AND shred/delete ~/.veil/ on disk"
+						"  /panic           Emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)\n" +
+						"  /panic --shred   Emergency wipe AND shred/delete ~/.veil/ (incl. Tor logs/state) on disk"
 					m.appendSystem(helpText)
+					m.viewport.SetContent(strings.Join(m.messages, "\n"))
+					m.viewport.GotoBottom()
+					return m, tea.Batch(tiCmd, vpCmd)
+				}
+
+				if content == "/copy" {
+					addr := m.ownOnionAddress()
+					if addr == "" {
+						m.appendSystem(errorStyle.Render("No .onion address available to copy."))
+					} else if err := copyClipboardFunc(addr); err != nil {
+						m.appendSystem(errorStyle.Render("Clipboard copy failed: " + err.Error()))
+					} else {
+						m.appendSystem(cmdStyle.Render("✓ Copied your .onion address safely (Win+V & Cloud Clipboard excluded)."))
+					}
+					m.viewport.SetContent(strings.Join(m.messages, "\n"))
+					m.viewport.GotoBottom()
+					return m, tea.Batch(tiCmd, vpCmd)
+				}
+
+				if content == "/copy peer" {
+					if m.peerAddress == "" {
+						m.appendSystem(errorStyle.Render("No peer .onion address available to copy."))
+					} else if err := copyClipboardFunc(m.peerAddress + ".onion"); err != nil {
+						m.appendSystem(errorStyle.Render("Clipboard copy failed: " + err.Error()))
+					} else {
+						m.appendSystem(cmdStyle.Render("✓ Copied peer .onion address safely (Win+V & Cloud Clipboard excluded)."))
+					}
 					m.viewport.SetContent(strings.Join(m.messages, "\n"))
 					m.viewport.GotoBottom()
 					return m, tea.Batch(tiCmd, vpCmd)
@@ -1402,6 +1445,21 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// Swappable hook so unit tests can verify safe clipboard copies without touching the OS clipboard.
+var copyClipboardFunc = copySensitiveClipboard
+
+// ownOnionAddress returns this node's v3 .onion address if an onion service or identity key is loaded.
+func (m *uiModel) ownOnionAddress() string {
+	if m.onion != nil && m.onion.ID != "" {
+		return m.onion.ID + ".onion"
+	}
+	if len(m.myIdentity) == ed25519.PrivateKeySize {
+		pub := m.myIdentity.Public().(ed25519.PublicKey)
+		return torutil.OnionServiceIDFromV3PublicKey(torutil_ed25519.PublicKey(pub)) + ".onion"
+	}
+	return ""
+}
+
 // peerDisplayName returns the peer's nickname if known, otherwise their address.
 func (m *uiModel) peerDisplayName() string {
 	if m.peerNick != "" {
@@ -1536,7 +1594,14 @@ func (m uiModel) View() string {
 		)
 
 	case StateLoading:
-		return fmt.Sprintf("\n  %s %s\n", m.spinner.View(), m.loadingMsg)
+		view := fmt.Sprintf("\n  %s %s\n", m.spinner.View(), m.loadingMsg)
+		if m.isServer && m.onion != nil {
+			view += "\n  " + infoStyle.Render("[c] Copy .onion safely (excluded from Win+V & Cloud Clipboard)") + "\n"
+			if m.copyStatusMsg != "" {
+				view += "  " + m.copyStatusMsg + "\n"
+			}
+		}
+		return view
 
 	case StatePrompt:
 		peerLabel := m.peerAddress + ".onion"
@@ -2018,13 +2083,15 @@ func main() {
 		fmt.Println(infoStyle.Render("IN-CHAT COMMANDS:"))
 		fmt.Println("  /help                  Show in-session help menu")
 		fmt.Println("  /sas, /verify          Display NATO SAS verification code & fingerprint")
+		fmt.Println("  /copy                  Copy your .onion safely (excluded from Win+V & Cloud Clipboard)")
+		fmt.Println("  /copy peer             Copy peer's .onion safely (excluded from Win+V & Cloud Clipboard)")
 		fmt.Println("  /add <name>            Save current peer to contacts")
 		fmt.Println("  /remove <name>         Remove a contact by nickname")
 		fmt.Println("  /send <path>           Transfer a file to the active peer")
 		fmt.Println("  /accept                Accept an incoming file transfer")
 		fmt.Println("  /reject                Reject an incoming file transfer")
-		fmt.Println("  /panic                 Emergency RAM wipe, kill Tor, clear scrollback & exit (F12)")
-		fmt.Println("  /panic --shred         Emergency RAM wipe AND shred/delete ~/.veil/ on disk")
+		fmt.Println("  /panic                 Emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)")
+		fmt.Println("  /panic --shred         Emergency wipe AND shred/delete ~/.veil/ (incl. Tor logs/state) on disk")
 		fmt.Println()
 	}
 
@@ -2273,9 +2340,9 @@ func torDataDir(isListener bool) string {
 	if isListener {
 		suffix = "listen"
 	}
-	home, err := os.UserHomeDir()
+	dir, err := veilConfigDir()
 	if err != nil {
 		return ".veil-tor-data-" + suffix
 	}
-	return home + "/.veil/tor-" + suffix
+	return filepath.Join(dir, "tor-"+suffix)
 }

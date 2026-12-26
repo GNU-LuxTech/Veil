@@ -4,18 +4,25 @@ import (
 	"crypto/rand"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
+	"time"
+
+	"github.com/cretz/bine/tor"
 )
 
 const ansiClearScrollback = "\033[2J\033[3J\033[H"
 
-// Swappable hooks for isolated unit testing without terminating the test runner.
+// Swappable hooks for isolated unit testing without terminating the test runner
+// or wiping the developer's live clipboard.
 var (
-	panicExitFunc = os.Exit
-	panicOut      io.Writer = os.Stdout
+	panicExitFunc           = os.Exit
+	panicOut                io.Writer = os.Stdout
+	panicClearClipboardFunc = clearClipboardAndHistory
 )
 
 // shredFile overwrites a regular file's contents with random bytes, then zeros, syncing each pass,
@@ -63,16 +70,162 @@ func shredFile(path string) error {
 	return os.Remove(path)
 }
 
-// shredVeilDir shreds known secret/pin files in the Veil config directory and removes the directory tree.
+func samePath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	ca := filepath.Clean(a)
+	cb := filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
+}
+
+func pathWithinDir(target, dir string) bool {
+	t := filepath.Clean(target)
+	d := filepath.Clean(dir)
+	if runtime.GOOS == "windows" {
+		t = strings.ToLower(t)
+		d = strings.ToLower(d)
+	}
+	rel, err := filepath.Rel(d, t)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func resolveSelfExecutable() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return filepath.Clean(exe)
+}
+
+func onlySelfExeRemains(dir, selfExe string) bool {
+	if selfExe == "" || !pathWithinDir(selfExe, dir) {
+		return false
+	}
+	foundOther := false
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if !samePath(path, selfExe) {
+			foundOther = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return !foundOther
+}
+
+// stopTorForPanic shuts down Tor and forces process cancellation + wait so Windows releases
+// handles on tor.exe, lock, state, and tor.log before shredding ~/.veil/.
+func stopTorForPanic(t *tor.Tor) {
+	if t == nil {
+		return
+	}
+	procCancel := t.ProcessCancelFunc
+	proc := t.Process
+	_ = t.Close()
+	if procCancel != nil {
+		procCancel()
+	}
+	if proc != nil {
+		done := make(chan struct{})
+		go func() {
+			_ = proc.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// shredVeilDir shreds known secret/pin files and Tor session artifacts inside ~/.veil/,
+// moves CWD out of ~/.veil/ if needed, and removes the directory tree with brief retries.
+// If the running veil.exe itself resides inside ~/.veil/, it skips self-deletion while still
+// shredding every data file and Tor subdirectory.
 func shredVeilDir() error {
 	dir, err := veilConfigDir()
 	if err != nil {
 		return err
 	}
-	for _, name := range []string{"vault.key", "identity.key", "contacts.json", "canary.sha256"} {
-		_ = shredFile(filepath.Join(dir, name))
+	dir = filepath.Clean(dir)
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		return nil
 	}
-	return os.RemoveAll(dir)
+
+	if cwd, err := os.Getwd(); err == nil && pathWithinDir(cwd, dir) {
+		_ = os.Chdir(os.TempDir())
+	}
+
+	selfExe := resolveSelfExecutable()
+	selfInside := selfExe != "" && pathWithinDir(selfExe, dir)
+
+	var filesToRemove []string
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if samePath(path, selfExe) {
+			return nil
+		}
+		filesToRemove = append(filesToRemove, path)
+		return nil
+	})
+
+	for _, path := range filesToRemove {
+		base := strings.ToLower(filepath.Base(path))
+		parent := strings.ToLower(filepath.Base(filepath.Dir(path)))
+		if (base == "tor.exe" || base == "tor") && (parent == "tor-listen" || parent == "tor-connect") {
+			_ = os.Remove(path)
+			continue
+		}
+		_ = shredFile(path)
+	}
+
+	var lastErr error
+	for attempt := 0; attempt < 15; attempt++ {
+		_ = os.RemoveAll(filepath.Join(dir, "tor-listen"))
+		_ = os.RemoveAll(filepath.Join(dir, "tor-connect"))
+		if !selfInside {
+			lastErr = os.RemoveAll(dir)
+			if _, statErr := os.Stat(dir); os.IsNotExist(statErr) {
+				return nil
+			}
+		} else {
+			if entries, readErr := os.ReadDir(dir); readErr == nil {
+				for _, entry := range entries {
+					p := filepath.Join(dir, entry.Name())
+					if samePath(p, selfExe) {
+						continue
+					}
+					_ = os.RemoveAll(p)
+				}
+			}
+			if onlySelfExeRemains(dir, selfExe) {
+				return nil
+			}
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+
+	if _, statErr := os.Stat(dir); os.IsNotExist(statErr) {
+		return nil
+	}
+	if selfInside && onlySelfExeRemains(dir, selfExe) {
+		return nil
+	}
+	return lastErr
 }
 
 // wipeModelMemory performs best-effort in-memory scrubbing of keys, passphrases, session state,
@@ -104,7 +257,7 @@ func wipeModelMemory(m *uiModel) {
 		m.onion = nil
 	}
 	if m.t != nil {
-		_ = m.t.Close()
+		stopTorForPanic(m.t)
 		m.t = nil
 	}
 
@@ -139,6 +292,7 @@ func wipeModelMemory(m *uiModel) {
 	m.hexFingerprint = ""
 	m.menuStatusMsg = ""
 	m.joinStatusMsg = ""
+	m.copyStatusMsg = ""
 	m.passphraseErr = ""
 	m.loadingMsg = ""
 	m.fatalError = ""
@@ -154,10 +308,12 @@ func wipeModelMemory(m *uiModel) {
 	debug.FreeOSMemory()
 }
 
-// executePanic executes the emergency wipe sequence, optionally shreds ~/.veil/ on disk,
+// executePanic executes the emergency wipe sequence, clears the active clipboard and
+// unpinned Windows Clipboard History (Win+V), optionally shreds ~/.veil/ on disk,
 // clears the terminal and scrollback buffer, and exits cleanly.
 func executePanic(m *uiModel, shredDisk bool) {
 	wipeModelMemory(m)
+	_ = panicClearClipboardFunc()
 	if shredDisk {
 		_ = shredVeilDir()
 	}

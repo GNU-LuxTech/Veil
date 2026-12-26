@@ -3,9 +3,16 @@ package main
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/rand"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/cretz/bine/tor"
+	"github.com/cretz/bine/torutil"
+	torutil_ed25519 "github.com/cretz/bine/torutil/ed25519"
 )
 
 func TestExecutePanicWipesMemoryAndPreservesDisk(t *testing.T) {
@@ -17,13 +24,20 @@ func TestExecutePanicWipesMemoryAndPreservesDisk(t *testing.T) {
 
 	var out bytes.Buffer
 	exitCode := -1
+	clipCalls := 0
 	prevExit := panicExitFunc
 	prevOut := panicOut
+	prevClip := panicClearClipboardFunc
 	panicExitFunc = func(code int) { exitCode = code }
 	panicOut = &out
+	panicClearClipboardFunc = func() error {
+		clipCalls++
+		return nil
+	}
 	t.Cleanup(func() {
 		panicExitFunc = prevExit
 		panicOut = prevOut
+		panicClearClipboardFunc = prevClip
 	})
 
 	rk := bytes.Repeat([]byte{0xAA}, vaultKeySize)
@@ -45,11 +59,15 @@ func TestExecutePanicWipesMemoryAndPreservesDisk(t *testing.T) {
 	m.peerNick = "Alice"
 	m.sasCode = "ALPHA - BRAVO - CHARLIE - DELTA"
 	m.hexFingerprint = "1122-3344-5566-7788"
+	m.copyStatusMsg = "copied"
 
 	executePanic(&m, false)
 
 	if exitCode != 0 {
 		t.Fatalf("exitCode = %d, want 0", exitCode)
+	}
+	if clipCalls != 1 {
+		t.Fatalf("clipCalls = %d, want 1", clipCalls)
 	}
 	if out.String() != ansiClearScrollback {
 		t.Fatalf("expected ANSI scrollback clear sequence, got %q", out.String())
@@ -61,7 +79,7 @@ func TestExecutePanicWipesMemoryAndPreservesDisk(t *testing.T) {
 			}
 		}
 	}
-	if m.messages != nil || m.contacts != nil || m.peerAddress != "" || m.sasCode != "" {
+	if m.messages != nil || m.contacts != nil || m.peerAddress != "" || m.sasCode != "" || m.copyStatusMsg != "" {
 		t.Fatalf("expected model state cleared after panic")
 	}
 	if _, err := os.Stat(vaultFile); err != nil {
@@ -76,16 +94,50 @@ func TestExecutePanicShredDeletesVeilDir(t *testing.T) {
 			t.Fatalf("write %s failed: %v", name, err)
 		}
 	}
+	for _, rel := range []string{
+		filepath.Join("tor-connect", "state"),
+		filepath.Join("tor-connect", "tor.log"),
+		filepath.Join("tor-connect", "lock"),
+		filepath.Join("tor-connect", "tor.exe"),
+		filepath.Join("tor-listen", "state"),
+		filepath.Join("tor-listen", "tor.log"),
+	} {
+		full := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil {
+			t.Fatalf("mkdir %s failed: %v", filepath.Dir(full), err)
+		}
+		if err := os.WriteFile(full, []byte("tor-session-artifact"), 0600); err != nil {
+			t.Fatalf("write %s failed: %v", rel, err)
+		}
+	}
+
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("Getwd failed: %v", err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatalf("Chdir(%s) failed: %v", dir, err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chdir(origWD)
+	})
 
 	var out bytes.Buffer
 	exitCode := -1
+	clipCalls := 0
 	prevExit := panicExitFunc
 	prevOut := panicOut
+	prevClip := panicClearClipboardFunc
 	panicExitFunc = func(code int) { exitCode = code }
 	panicOut = &out
+	panicClearClipboardFunc = func() error {
+		clipCalls++
+		return nil
+	}
 	t.Cleanup(func() {
 		panicExitFunc = prevExit
 		panicOut = prevOut
+		panicClearClipboardFunc = prevClip
 	})
 
 	m := initialModel(map[string]Contact{}, false)
@@ -94,7 +146,63 @@ func TestExecutePanicShredDeletesVeilDir(t *testing.T) {
 	if exitCode != 0 {
 		t.Fatalf("exitCode = %d, want 0", exitCode)
 	}
+	if clipCalls != 1 {
+		t.Fatalf("clipCalls = %d, want 1", clipCalls)
+	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("expected temp veil dir shredded and deleted, stat err=%v", err)
+	}
+}
+
+func TestSafeCopyHostWaitAndChatCommands(t *testing.T) {
+	var copied []string
+	prev := copyClipboardFunc
+	copyClipboardFunc = func(text string) error {
+		copied = append(copied, text)
+		return nil
+	}
+	t.Cleanup(func() {
+		copyClipboardFunc = prev
+	})
+
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("GenerateKey failed: %v", err)
+	}
+	expectedOwnOnion := torutil.OnionServiceIDFromV3PublicKey(torutil_ed25519.PublicKey(pub)) + ".onion"
+
+	// 1. Host wait screen 'c' hotkey
+	m := initialModel(map[string]Contact{}, false)
+	m.state = StateLoading
+	m.isServer = true
+	m.onion = &tor.OnionService{ID: "testonionaddr"}
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	m = updated.(uiModel)
+	if len(copied) != 1 || copied[0] != "testonionaddr.onion" {
+		t.Fatalf("host wait copy got %v, want [testonionaddr.onion]", copied)
+	}
+	if !strings.Contains(m.copyStatusMsg, "Win+V") {
+		t.Fatalf("expected Win+V confirmation in copyStatusMsg, got %q", m.copyStatusMsg)
+	}
+
+	// 2. Chat /copy command uses derived identity onion when m.onion is nil
+	m.onion = nil
+	m.myIdentity = priv
+	m.state = StateChat
+	m.textarea.SetValue("/copy")
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(uiModel)
+	if len(copied) != 2 || copied[1] != expectedOwnOnion {
+		t.Fatalf("/copy got %v, want %q", copied, expectedOwnOnion)
+	}
+
+	// 3. Chat /copy peer command copies peerAddress + ".onion"
+	m.peerAddress = "peeronionxyz123"
+	m.textarea.SetValue("/copy peer")
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(uiModel)
+	if len(copied) != 3 || copied[2] != "peeronionxyz123.onion" {
+		t.Fatalf("/copy peer got %v, want peeronionxyz123.onion", copied)
 	}
 }
