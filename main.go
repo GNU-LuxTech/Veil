@@ -746,6 +746,13 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 			if m.autoAccept && m.peerNick != "" {
+				if _, err := m.conn.Write([]byte{0x01}); err != nil {
+					m.conn.Close()
+					m.conn = nil
+					m.state = StateFatalError
+					m.fatalError = "Failed to send acceptance signal: " + err.Error()
+					return m, nil
+				}
 				m.state = StateChat
 				m.appendSystem(fmt.Sprintf("Auto-accepted connection from %s (%s.onion)", m.peerNick, m.peerAddress))
 				if m.peerVerified {
@@ -997,18 +1004,22 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if content == "/accept" {
 					if m.pendingOffer == nil {
 						m.appendSystem("No pending file offer to accept.")
+					} else if safeName, err := sanitizeDownloadName(m.pendingOffer.Name); err != nil {
+						sendFrame(m.conn, m.aead, MsgTypeFileResponse, []byte{0x00})
+						m.appendSystem(errorStyle.Render("Blocked unsafe file offer filename: " + err.Error()))
+						m.pendingOffer = nil
 					} else {
 						home, _ := os.UserHomeDir()
 						destDir := filepath.Join(home, "Downloads")
 						os.MkdirAll(destDir, 0755)
-						destPath := filepath.Join(destDir, m.pendingOffer.Name)
+						destPath := filepath.Join(destDir, safeName)
 
 						f, err := os.Create(destPath)
 						if err != nil {
 							m.appendSystem("Error creating destination file: " + err.Error())
 						} else {
 							m.activeTransfer = &TransferState{
-								FileName:    m.pendingOffer.Name,
+								FileName:    safeName,
 								TotalSize:   m.pendingOffer.Size,
 								Transferred: 0,
 								StartTime:   time.Now(),
@@ -1016,7 +1027,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 								OutputFile:  f,
 							}
 							sendFrame(m.conn, m.aead, MsgTypeFileResponse, []byte{0x01})
-							m.appendSystem(cmdStyle.Render(fmt.Sprintf("Accepted file \"%s\". Receiving...", m.pendingOffer.Name)))
+							m.appendSystem(cmdStyle.Render(fmt.Sprintf("Accepted file \"%s\". Receiving...", safeName)))
 							progressLine := renderProgressBar(0, m.pendingOffer.Size, time.Now(), false)
 							m.messages = append(m.messages, progressLine)
 							m.activeTransfer.ProgressMsgIdx = len(m.messages) - 1
@@ -1079,28 +1090,33 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case chatMsg:
 			if msg.fileOffer != nil {
 				if m.autoAccept && m.peerNick != "" {
-					home, _ := os.UserHomeDir()
-					destDir := filepath.Join(home, "Downloads")
-					os.MkdirAll(destDir, 0755)
-					destPath := filepath.Join(destDir, msg.fileOffer.Name)
-
-					f, err := os.Create(destPath)
-					if err == nil {
-						m.activeTransfer = &TransferState{
-							FileName:    msg.fileOffer.Name,
-							TotalSize:   msg.fileOffer.Size,
-							Transferred: 0,
-							StartTime:   time.Now(),
-							IsSending:   false,
-							OutputFile:  f,
-						}
-						sendFrame(m.conn, m.aead, MsgTypeFileResponse, []byte{0x01})
-						m.appendSystem(cmdStyle.Render(fmt.Sprintf("Auto-accepted file \"%s\". Receiving...", msg.fileOffer.Name)))
-						progressLine := renderProgressBar(0, msg.fileOffer.Size, time.Now(), false)
-						m.messages = append(m.messages, progressLine)
-						m.activeTransfer.ProgressMsgIdx = len(m.messages) - 1
+					if safeName, err := sanitizeDownloadName(msg.fileOffer.Name); err != nil {
+						sendFrame(m.conn, m.aead, MsgTypeFileResponse, []byte{0x00})
+						m.appendSystem(errorStyle.Render("Blocked unsafe auto-accept file offer filename: " + err.Error()))
 					} else {
-						m.appendSystem("Error creating file: " + err.Error())
+						home, _ := os.UserHomeDir()
+						destDir := filepath.Join(home, "Downloads")
+						os.MkdirAll(destDir, 0755)
+						destPath := filepath.Join(destDir, safeName)
+
+						f, err := os.Create(destPath)
+						if err == nil {
+							m.activeTransfer = &TransferState{
+								FileName:    safeName,
+								TotalSize:   msg.fileOffer.Size,
+								Transferred: 0,
+								StartTime:   time.Now(),
+								IsSending:   false,
+								OutputFile:  f,
+							}
+							sendFrame(m.conn, m.aead, MsgTypeFileResponse, []byte{0x01})
+							m.appendSystem(cmdStyle.Render(fmt.Sprintf("Auto-accepted file \"%s\". Receiving...", safeName)))
+							progressLine := renderProgressBar(0, msg.fileOffer.Size, time.Now(), false)
+							m.messages = append(m.messages, progressLine)
+							m.activeTransfer.ProgressMsgIdx = len(m.messages) - 1
+						} else {
+							m.appendSystem("Error creating file: " + err.Error())
+						}
 					}
 				} else {
 					m.pendingOffer = msg.fileOffer
@@ -1174,12 +1190,24 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch msg.String() {
 			case "n", "N", "esc":
 				if m.conn != nil {
+					if m.isServer {
+						_, _ = m.conn.Write([]byte{0x00})
+					}
 					m.conn.Close()
 					m.conn = nil
 				}
 				m.state = StateMainMenu
 				return m, nil
 			case "y", "Y", "enter":
+				if m.isServer && m.conn != nil {
+					if _, err := m.conn.Write([]byte{0x01}); err != nil {
+						m.conn.Close()
+						m.conn = nil
+						m.state = StateFatalError
+						m.fatalError = "Failed to send acceptance signal: " + err.Error()
+						return m, nil
+					}
+				}
 				m.peerVerified = false
 				m.state = StateChat
 				m.appendSystem(errorStyle.Render("⚠ CONTINUED UNVERIFIED AFTER KEY MISMATCH WARNING!"))
@@ -1442,7 +1470,7 @@ func startTorCmd(isServer bool) tea.Cmd {
 		// Query the Tor control port for your apparent exit IP and circuit info.
 		// This is always available to your own client — Tor's anonymity hides your
 		// path from outside observers, not from yourself.
-		if t.Control != nil {
+		if verboseMode && t.Control != nil {
 			// Your apparent IP as seen by the Tor network entry guard
 			if vals, err := t.Control.GetInfo("address"); err == nil && len(vals) > 0 {
 				vlog("apparent IP (as seen by Tor network): %s", vals[0].Val)
@@ -1583,6 +1611,28 @@ func sendFrame(conn net.Conn, aead cipher.AEAD, msgType byte, payload []byte) er
 		return err
 	}
 	return nil
+}
+
+// sanitizeDownloadName validates an incoming file-offer name so it cannot escape ~/Downloads/.
+func sanitizeDownloadName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", fmt.Errorf("empty filename")
+	}
+	if strings.ContainsRune(name, '\x00') {
+		return "", fmt.Errorf("filename contains null byte")
+	}
+	if strings.ContainsAny(name, `/\:`) {
+		return "", fmt.Errorf("filename must not contain path separators or drive letters")
+	}
+	if name == "." || name == ".." {
+		return "", fmt.Errorf("invalid relative filename %q", name)
+	}
+	base := filepath.Base(name)
+	if base != name || base == "." || base == ".." {
+		return "", fmt.Errorf("unsafe filename %q", name)
+	}
+	return base, nil
 }
 
 func formatSize(bytes int64) string {
@@ -1792,7 +1842,8 @@ func main() {
 		banner := titleStyle.Render(" Veil — Ephemeral Encrypted P2P Messenger ")
 		fmt.Printf("\n%s\n\n", banner)
 		fmt.Println(promptStyle.Render("USAGE:"))
-		fmt.Println("  veil [FLAGS]\n")
+		fmt.Println("  veil [FLAGS]")
+		fmt.Println()
 		fmt.Println(promptStyle.Render("FLAGS:"))
 		fmt.Println("  --listen               Start Veil in host/listener mode")
 		fmt.Println("  --connect <address>    Connect directly to a peer's .onion address")
@@ -1801,7 +1852,8 @@ func main() {
 		fmt.Println("  --change-passphrase    Change the master passphrase on your identity.key")
 		fmt.Println("  --quiet                Suppress ASCII splash screen on launch")
 		fmt.Println("  -v                     Enable verbose diagnostic mode (crypto steps, Tor circuit)")
-		fmt.Println("  --help, -h             Show this help menu\n")
+		fmt.Println("  --help, -h             Show this help menu")
+		fmt.Println()
 		fmt.Println(infoStyle.Render("IN-CHAT COMMANDS:"))
 		fmt.Println("  /help                  Show in-session help menu")
 		fmt.Println("  /sas, /verify          Display NATO SAS verification code & fingerprint")
@@ -1809,7 +1861,8 @@ func main() {
 		fmt.Println("  /remove <name>         Remove a contact by nickname")
 		fmt.Println("  /send <path>           Transfer a file to the active peer")
 		fmt.Println("  /accept                Accept an incoming file transfer")
-		fmt.Println("  /reject                Reject an incoming file transfer\n")
+		fmt.Println("  /reject                Reject an incoming file transfer")
+		fmt.Println()
 	}
 
 	flag.Parse()
@@ -1995,7 +2048,7 @@ func performHandshake(conn net.Conn, isServer bool, myIdentity ed25519.PrivateKe
 
 	// Step 6: Hash the shared secret with SHA-256 to produce the 32-byte session key.
 	hash := sha256.Sum256(secret)
-	vlog("session key derived via SHA-256(ECDH secret): %s (showing 8 bytes only)", shortHex(hash[:], 8))
+	vlog("session key derived via SHA-256(ECDH secret) (key material not shown)")
 
 	// Step 7: Initialize XChaCha20-Poly1305 AEAD with the derived session key.
 	aead, err := chacha20poly1305.NewX(hash[:])
