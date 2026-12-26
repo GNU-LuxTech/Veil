@@ -42,8 +42,22 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 1 day · 4 entries
-> > [!abstract]- `2026-12-26` · **4 entries**
+> [!example]- **Week 4** · 1 day · 5 entries
+> > [!abstract]- `2026-12-26` · **5 entries**
+> > > [!note]- `21:25` — Manual-Test Polish: Windows Clipboard/Win+V Wipe, Safe `.onion` Copy & Full `--shred` Fix
+> > > - **Category:** Security / Bug Fix / Feature / TUI
+> > > - **Summary:** Closed two gaps found during manual testing of M4: added pure-Go Windows clipboard wipe (`EmptyClipboard()` + STA WinRT `IClipboardStatics2::ClearHistory()`) on `/panic`, added safe in-app `.onion` copy (`c` hotkey on host wait screen + `/copy` / `/copy peer` with `CanIncludeInClipboardHistory=0`, `CanUploadToCloudClipboard=0`, `ExcludeClipboardContentFromMonitorProcessing`), and fixed `/panic --shred` so Tor is force-terminated before shredding, Tor session artifacts (`tor-connect/`, `tor-listen/`) are shredded, CWD moves out of `~/.veil/`, and the directory itself is removed (skipping self-deletion if `veil.exe` lives inside `~/.veil/`).
+> > > - **Affected Files:**
+> > >   - `clipboard_windows.go`, `clipboard_other.go`, `clipboard_windows_test.go` — Pure-Go Win32/WinRT clipboard privacy & wipe helpers (via `RtlMoveMemory`, zero `unsafeptr` vet warnings, STA `RoInitialize`), non-Windows stubs, and non-destructive tests.
+> > >   - `panic.go` & `panic_test.go` — Added `stopTorForPanic`, upgraded `shredVeilDir` (recursive Tor artifact shredding, CWD escape, self-exe guard, retry loop), hooked `panicClearClipboardFunc`, and added `TestSafeCopyHostWaitAndChatCommands`.
+> > >   - `main.go` — Added `copyStatusMsg`, `copyClipboardFunc`, `ownOnionAddress()`, host wait `c` hotkey, `/copy` & `/copy peer`, unified `torDataDir()` via `veilConfigDir()`, and updated `/help` & `flag.Usage`.
+> > >   - `go.mod` — Promoted `golang.org/x/sys v0.47.0` from indirect to direct dependency.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`, zero warnings).
+> > >   - `go test -v ./...` — Passed (`2.506s`, all suites green incl. `TestWinRTClipboardStatics2Activation` & `TestExecutePanicShredDeletesVeilDir`).
+> > >   - `go build -o veil.exe .` & Linux cross-compile (`GOOS=linux GOARCH=amd64 go build ./...`) — Both passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Mitigates Windows clipboard & unpinned `Win+V` leakage; honestly documents pinned `Win+V`, Cloud Clipboard, and manual terminal highlight limits. Experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Commit & push polish batch, verify green CI, keep `veil.exe` outside `~/.veil/` for full `--shred` folder deletion, and prepare `v1.0.0-Alpha.4` release tag.
 > > > [!note]- `20:36` — Completed M4: `/panic` RAM Wipe (`F12` + `--shred`) & Canary Mode (`[P4.6]`)
 > > > - **Category:** Security / Feature / Tor / TUI
 > > > - **Summary:** Added best-effort `/panic` + global `F12` emergency RAM wipe (closing Tor/session handles, zeroing mutable slices, clearing chat/contacts/UI & ANSI scrollback, opt-in `/panic --shred` disk erasure) and local TOFU Canary Mode (`~/.veil/canary.sha256`, `--canary-verify`, `--canary-update`, and extracted-vs-embedded `tor.exe` SHA-256 verification). Added `--canary-verify` smoke test to `ci.yml`.

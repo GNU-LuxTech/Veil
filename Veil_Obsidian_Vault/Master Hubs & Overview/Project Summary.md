@@ -83,12 +83,15 @@ Veil_App/
 ├── main.go                                 # Entrypoint, Bubble Tea TUI, Tor daemon, handshake, -v diagnostics & P2P session engine
 ├── vault.go                                # KEK-DEK envelope vault (vault.key), HKDF subkeys, encrypted identity.key & wipeBytes
 ├── framing.go                              # Padded AEAD framing (512B / 32 KiB), directional sessionConn & jitter cover traffic
-├── panic.go                                # /panic & F12 best-effort RAM wipe, Tor kill, scrollback clear & opt-in --shred
+├── panic.go                                # /panic & F12 RAM/clipboard/Win+V wipe, Tor kill, scrollback clear & full --shred
+├── clipboard_windows.go                    # Win32 EmptyClipboard, privacy copy formats & WinRT Clipboard.ClearHistory (STA)
+├── clipboard_other.go                      # Non-Windows clipboard stubs for cross-platform builds
 ├── canary.go                               # Local TOFU canary.sha256 pinning, --canary-verify/--canary-update & tor.exe check
 ├── crypto.go                               # Argon2id KDF, directional HKDF-SHA256 session keys & NATO SAS generation (VEIL-SAS-v1)
 ├── contacts.go                             # Encrypted local contact book, atomic writes & Ed25519 key pinning (~/.veil/contacts.json)
 ├── vault_test.go                           # Unit tests for vault.key, rewrap, identity rotation, legacy guard & passphrase UI flow
-├── panic_test.go                           # Unit tests for RAM wipe, scrollback clear & opt-in disk shred
+├── panic_test.go                           # Unit tests for RAM/clipboard wipe, Tor artifact + CWD shred & safe /copy commands
+├── clipboard_windows_test.go               # Non-destructive Win32 format registration & WinRT IClipboardStatics2 activation tests
 ├── canary_test.go                          # Unit tests for TOFU canary pinning, mismatch, update, burner mode & tor.exe check
 ├── crypto_test.go                          # Unit tests for Argon2id derivation & SAS generation
 ├── contacts_test.go                        # Unit tests for encrypted contacts CRUD, tamper rejection & burner mode
@@ -128,7 +131,7 @@ Veil_App/
 
 ### Component Breakdown
 
-- **`main.go`** — Bubble Tea TUI state machine (11 states), hybrid CLI/TUI flag dispatch (`--listen`, `--connect`, `--burner-mode`, `--auto-accept`, `--quiet`, `--change-passphrase`, `-v`, `--help`/`-h`), embedded Tor daemon lifecycle via `cretz/bine`, stderr-only `-v` diagnostic logger (`vlog()`), Ed25519-authenticated X25519 handshake (`performHandshake`), automatic `.onion` binding check (MITM detection), length-prefixed XChaCha20-Poly1305 message/file-transfer framing (`sendFrame`/`startReader`), and slash commands (`/help`, `/sas`, `/verify`, `/add`, `/remove`, `/send`, `/accept`, `/reject`). See [[TUI Architecture & Engineering Decisions]] and [[Tor Integration & Verbose Diagnostics]].
+- **`main.go`** — Bubble Tea TUI state machine (11 states), hybrid CLI/TUI flag dispatch (`--listen`, `--connect`, `--burner-mode`, `--auto-accept`, `--quiet`, `--change-passphrase`, `-v`, `--help`/`-h`), embedded Tor daemon lifecycle via `cretz/bine`, stderr-only `-v` diagnostic logger (`vlog()`), Ed25519-authenticated X25519 handshake (`performHandshake`), automatic `.onion` binding check (MITM detection), padded XChaCha20-Poly1305 framing via `framing.go`, safe `.onion` copy (`c` hotkey on host wait screen, `/copy`, `/copy peer`), and slash commands (`/help`, `/sas`, `/verify`, `/copy`, `/add`, `/remove`, `/send`, `/accept`, `/reject`, `/panic`). See [[TUI Architecture & Engineering Decisions]] and [[Tor Integration & Verbose Diagnostics]].
 - **`vault.go`** — KEK-DEK envelope vault managing `~/.veil/vault.key` (88B, Argon2id + XChaCha20-Poly1305), deriving independent HKDF-SHA256 subkeys (`VEIL-IDENTITY-v1`, `VEIL-CONTACTS-v1`), encrypting `identity.key` (104B) and supporting 1-file atomic `rewrapVault()`, identity rotation without losing contacts, and `wipeBytes()`.
 - **`crypto.go`** — Provides Argon2id (`Time=3`, `Memory=64 MiB`, `Threads=4`, `KeyLen=32`) key derivation (`deriveKeyBytes`) and domain-separated (`VEIL-SAS-v1`) 4-token NATO-phonetic SAS codes & 8-byte hex fingerprints.
 - **`contacts.go`** — Manages encrypted `~/.veil/contacts.json` (XChaCha20-Poly1305, 24B nonce, mode `0600`, atomic writes) storing nickname, `.onion` address, pinned Ed25519 `PubKey`, and `Verified` flag (disabled on disk in `--burner-mode`). See [[SAS Verification & TOFU Key Pinning]].
@@ -198,7 +201,7 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [x] Peer identity verification (SAS / Short Authentication String fingerprinting with NATO alphabet & digits) (`c73bbec`)
 - [x] Trust-on-First-Use (TOFU) key pinning & key mismatch detection warning (`c73bbec`)
 - [x] KEK-DEK envelope vault (`vault.key`) & encrypted `contacts.json` at rest *(completed `2026-12-26`, M2, `[P4.4]`)*
-- [x] Anti cold boot attack `/panic` command RAM wipe (`F12` global hotkey + opt-in `/panic --shred`; best-effort under Go GC) *(completed `2026-12-26`, M4, `[P4.6]`)*
+- [x] Anti cold boot attack `/panic` command RAM wipe (`F12` global hotkey, Windows clipboard + unpinned `Win+V` history wipe, safe `.onion` copy flags, full `~/.veil/` + Tor artifact `/panic --shred`; best-effort under Go GC) *(completed `2026-12-26`, M4 + manual-test polish, `[P4.6]`)*
 - [x] Directional HKDF-SHA256 session keys & traffic padding (`512B` / `32 KiB` + jitter `MsgTypeDummy` cover frames) *(completed `2026-12-26`, M3, `[P4.5]`)*
 - [x] Canary mode (detect if binary or extracted `tor.exe` has been tampered) *(completed `2026-12-26`, M4, `[P4.6]`)*
 - [ ] External security audit

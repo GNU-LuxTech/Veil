@@ -219,7 +219,7 @@ The first time you launch Veil (outside of `--burner-mode`), it asks you to crea
 
 1. `.\veil.exe --listen` (or select **Host a Chat** from the menu)
 2. Veil boots an embedded Tor daemon (30–60 seconds on first launch) and prints your `.onion` address
-3. Share that address with the person you want to talk to, out of band
+3. Press `c` to copy your `.onion` address safely (on Windows, tagged to stay out of `Win+V` Clipboard History and Cloud Clipboard), then share it out of band
 4. When they connect, you'll see `INCOMING CONNECTION FROM: <address or nickname>` — press `y` to accept, `n` to reject (unless `--auto-accept` and they're already a saved contact)
 
 ### Joining a chat
@@ -244,13 +244,15 @@ Address matching catches a mismatched `.onion` address automatically, but for a 
 | *(type and hit Enter)* | Send an encrypted message |
 | `/help` | Show the in-session command list |
 | `/sas`, `/verify` | Show the NATO SAS code & fingerprint for manual identity verification |
+| `/copy` | Copy your `.onion` address safely (excluded from Windows `Win+V` & Cloud Clipboard) |
+| `/copy peer` | Copy the active peer's `.onion` address safely (excluded from Windows `Win+V` & Cloud Clipboard) |
 | `/add <nickname>` | Save the current peer to your local contacts |
 | `/remove <nickname>` | Delete a saved contact by nickname |
 | `/send <path>` | Send a file to the connected peer |
 | `/accept` | Accept an incoming file offer |
 | `/reject` | Reject an incoming file offer |
-| `/panic` (`F12`) | Emergency RAM wipe (best-effort), kill Tor, clear scrollback & exit (preserves encrypted `~/.veil/`) |
-| `/panic --shred` | Emergency RAM wipe **plus** overwrite & delete `~/.veil/` on disk |
+| `/panic` (`F12`) | Emergency RAM wipe (best-effort), clear clipboard & unpinned `Win+V` history (Windows), kill Tor, clear scrollback & exit (preserves encrypted `~/.veil/`) |
+| `/panic --shred` | Emergency wipe **plus** shred vault/contacts/canary/Tor logs & state and delete `~/.veil/` (keep `veil.exe` outside `~/.veil/` so the folder itself can be removed on Windows) |
 | `Esc` / `Ctrl+C` | Cleanly close the session and shut down Tor |
 
 Once you've saved someone with `/add` (or verified them with `/sas`), their nickname shows up automatically the next time they connect — no need to add them again.
@@ -289,6 +291,7 @@ Veil is built on standard, well-regarded primitives — Ed25519, X25519 (ECDH), 
 **What it does *not* (yet) protect against:**
 
 - **Traffic analysis resistance (improved, not absolute).** Veil pads chat/control frames to `512`-byte buckets, file chunks to fixed `32 KiB` frames, and injects randomized-jitter dummy cover frames (`3s`–`12s`). This obscures message sizes and casual burst timing, but does **not** guarantee full constant-rate anonymity against a global passive adversary watching both endpoints.
+- **Windows Clipboard History & Cloud Clipboard.** `/panic` empties the active clipboard and calls WinRT `Clipboard.ClearHistory()`, and in-app copy (`c` / `/copy` / `/copy peer`) sets Windows privacy flags (`CanIncludeInClipboardHistory=0`, `CanUploadToCloudClipboard=0`, `ExcludeClipboardContentFromMonitorProcessing`). However, **pinned** `Win+V` entries are preserved by Windows, anything already synced to Cloud Clipboard before `/panic` cannot be recalled, and highlighting text manually inside Windows Terminal (`Ctrl+C`) bypasses Veil's privacy flags. Disabling Windows Clipboard History and Cloud Clipboard is recommended for sensitive sessions.
 - **Endpoint compromise.** If your device is compromised while a session is active, your messages are readable in memory, same as any application.
 - **A weak or reused master passphrase.** Argon2id makes offline brute-forcing expensive, but it can't save a passphrase that's guessable to begin with.
 - **Formal verification.** The handshake and protocol have been designed and reviewed by the author, not audited by a third party.
@@ -340,7 +343,8 @@ Veil is a work in progress, built as a hands-on way to learn Go alongside the pr
 - [x] Automated Go unit tests and GitHub Actions CI/CD + Draft Release pipeline (`SHA256SUMS`)
 - [x] Directional transcript-bound HKDF-SHA256 session keys (`VEIL-SESSION-C2S-v2` / `VEIL-SESSION-S2C-v2`)
 - [x] Traffic padding (`512B` buckets for chat/control, fixed `32 KiB` file chunks) with randomized-jitter dummy cover frames (`MsgTypeDummy`)
-- [x] `/panic` emergency RAM wipe (`F12` global hotkey + opt-in `/panic --shred` disk erasure; best-effort under Go GC)
+- [x] `/panic` emergency RAM wipe (`F12` global hotkey, Windows clipboard + unpinned `Win+V` history wipe, full `~/.veil/` + Tor session artifact `/panic --shred`; best-effort under Go GC)
+- [x] Safe in-app `.onion` copy (`c` on host wait screen, `/copy`, `/copy peer` with Windows anti-history & anti-cloud clipboard flags)
 - [x] Canary mode (`~/.veil/canary.sha256` TOFU pinning, `--canary-verify`, `--canary-update`, and extracted `tor.exe` SHA-256 verification)
 
 **Planned:**

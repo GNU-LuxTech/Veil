@@ -31,11 +31,15 @@ Draft changelog accumulating all changes since `v1.0.0-alpha.3` (`2026-08-14`). 
   - Dim-cyan stderr-only (`[veil:v]`) diagnostic stream tracing Tor daemon startup, apparent IP & `BUILT` circuit relay fingerprints via `bine`'s control protocol (`GetInfo`), v3 onion creation, dial flow, and 8-step handshake execution.
   - Zero disk log writes; explicitly notes peer circuits are invisible by design and Guard relays are sticky by design.
   - *Status:* Compiled cleanly into `veil.exe`; live runtime test pending.
+- **Windows Clipboard Wipe & Safe `.onion` Copy (post-M4 manual-test polish, `2026-12-26`):**
+  - `/panic` (`F12`) now empties the active Windows clipboard via Win32 `EmptyClipboard()` and clears unpinned `Win+V` Clipboard History via STA WinRT `IClipboardStatics2::ClearHistory()` (non-Windows builds use a clean stub).
+  - Added host-wait `c` hotkey plus `/copy` and `/copy peer` slash commands stamping `CanIncludeInClipboardHistory=0`, `CanUploadToCloudClipboard=0`, and `ExcludeClipboardContentFromMonitorProcessing`.
 - **Standardized Obsidian Vault Structure (`2026-12-24`–`2026-12-26`):**
   - Reorganized `Veil_Obsidian_Vault/` into the 4-folder governance structure (`AGY - Instructions.md` Rules 1–9), consolidated `Project Summary.md` as the single canonical hub, created 4 Core Technical Specification notes, and backfilled `AGY - Active Development Memory.md`.
 
 ## Fixed
 
+- **`/panic --shred` Left Behind Tor Artifacts & `~/.veil/` (`2026-12-26`):** Force-terminates and waits for `tor.exe` before shredding, recursively shreds `tor-connect/` & `tor-listen/` session artifacts (`state`, `tor.log`, `lock`, etc.), moves CWD out of `~/.veil/`, skips self-deletion when `veil.exe` itself resides inside `~/.veil/`, and retries `os.RemoveAll` until the folder is removed.
 - **Direct `.exe` Launch / Splash-to-Tor Black Screen (`2026-09`):** Resolved an issue where launching `veil.exe` directly by double-click caused Host startup to turn black after `"Starting Tor daemon (may take 30-60s)..."`.
 
 ## Partially Implemented / Known Issues

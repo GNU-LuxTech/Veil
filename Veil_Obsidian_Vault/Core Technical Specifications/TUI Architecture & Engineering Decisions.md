@@ -23,10 +23,10 @@ All 11 states defined in `main.go`:
 | `StateSplash` | Hardcoded 6-line ASCII `"VEIL"` banner (`#6124DF` bold + italic subtitle `"Ephemeral • Encrypted • Untraced"`), centered via `lipgloss.Place`, shown for `750ms` (`splashTickMsg`) before transitioning to `m.nextState`. |
 | `StateCreatePassphrase` | First-run master passphrase creation with confirm step; generates Ed25519 keypair, encrypts with Argon2id + XChaCha20-Poly1305, writes `~/.veil/identity.key` (`0600`). |
 | `StateEnterPassphrase` | Unlocks existing `~/.veil/identity.key` into RAM (`m.myIdentity`). |
-| `StateChangePassphrase` | **Scaffolded only (known issue):** Flag `--change-passphrase` and model fields (`changePassStep`, `changePassCurrent`, `changePassNew`) exist (`ff749d7`), but `Update()` and `View()` handlers are **not yet wired**. |
+| `StateChangePassphrase` | Implemented in M2 (`783da26`): 3-step current/new/confirm passphrase flow via `--change-passphrase` or Main Menu item (hidden in `--burner-mode`). Atomically re-wraps `vault.key` without rewriting identity or contacts. |
 | `StateMainMenu` | Interactive selector: **Host a Chat (Listen)** vs. **Join a Chat (Connect)**. |
 | `StateInputAddress` | Split Join view: `Saved Contacts` list (`contactsList`) + `.onion` address `textinput`, toggled via `Tab`. |
-| `StateLoading` | Spinner + status text while bootstrapping Tor, creating the onion service, or dialing/handshaking a peer. |
+| `StateLoading` | Spinner + status text while bootstrapping Tor, creating the onion service, or dialing/handshaking a peer. On host wait (`m.isServer && m.onion != nil`), pressing `c` safely copies the `.onion` address with Windows anti-history & anti-cloud clipboard flags. |
 | `StatePrompt` | Listener acceptance gate (`INCOMING CONNECTION FROM: <peer> — Accept? [y/n]`). Sends `0x01` on `y`, `0x00` on `n`/`Esc`. |
 | `StateKeyMismatchWarning` | Hard security warning when a peer's Ed25519 public key differs from the pinned `PubKey` in `contacts.json`. Defaults to abort (`[y/N]`). |
 | `StateChat` | Header (`Veil \| <peer>` with `[✓ VERIFIED]` or `(unverified)` badge), scrollable `viewport`, `textarea` input (`4096` char limit), file-transfer progress bar, and interactive SAS modal overlay (`showSASModal` / `sasPromptSaveContact`). |
@@ -41,7 +41,7 @@ All 11 states defined in `main.go`:
 | `--burner-mode` | Generates a random RAM-only Ed25519 keypair, skips `identity.key` read/write and passphrase screens. |
 | `--auto-accept` | Auto-accepts incoming connections and file offers from **saved contacts only** (`m.peerNick != ""`). |
 | `--quiet` | Suppresses `StateSplash` on interactive launches. |
-| `--change-passphrase` | Routes to `StateChangePassphrase` *(non-functional until UI handlers are implemented)*. |
+| `--change-passphrase` | Routes to `StateChangePassphrase` to re-wrap `vault.key` atomically. |
 | `-v` | Enables dim-cyan stderr diagnostic logging (`vlog()`). Does not suppress or depend on `--quiet`. |
 | `--help`, `-h` | Prints styled CLI flag and in-chat command reference. |
 
@@ -85,11 +85,15 @@ Implemented in `c6e539c` (`2026-08-14`), reusing the active encrypted AEAD strea
 | :--- | :--- | :--- |
 | `/help` | Implemented | Lists available in-session commands |
 | `/sas`, `/verify` | Implemented | Opens interactive NATO SAS & hex fingerprint modal |
+| `/copy` | Implemented | Copies own `.onion` address safely (Windows `CanIncludeInClipboardHistory=0`, `CanUploadToCloudClipboard=0`, `ExcludeClipboardContentFromMonitorProcessing`) |
+| `/copy peer` | Implemented | Copies active peer's `.onion` address safely with the same privacy flags |
 | `/add <name>` | Implemented | Saves current peer (with current `peerPubB64` & `peerVerified`) to `contacts.json` |
 | `/remove <name>` | Implemented | Removes contact by nickname |
 | `/send <path>` | Implemented | Sends encrypted file offer to peer |
 | `/accept` | Implemented | Accepts pending incoming file offer |
 | `/reject` | Implemented | Rejects pending incoming file offer |
+| `/panic` (`F12`) | Implemented | Best-effort RAM wipe, empties active clipboard + unpinned `Win+V` history (Windows), kills Tor, clears scrollback & exits |
+| `/panic --shred` | Implemented | Same as `/panic` plus shreds vault/contacts/canary/Tor session artifacts and deletes `~/.veil/` (skips self-delete if `veil.exe` lives inside `~/.veil/`) |
 | `/clip`, `/clear`, `/whoami`, `/whois`, `/disconnect` | Early spec only | Listed in original July 2026 `VEIL_PROJECT.md` design draft; not implemented (`Esc`/`Ctrl+C` cleanly disconnects & closes Tor) |
 
 - **`peerDisplayName()` fallback (Aug 6 fix):** Returns `m.peerNick` when known, otherwise `"PEER"`, preventing blank or broken sender labels prior to saving a contact.
@@ -110,4 +114,4 @@ Implemented in `c6e539c` (`2026-08-14`), reusing the active encrypted AEAD strea
 
 - **Fixed (`2026-09`):** Launching `veil.exe` directly (double-clicking instead of terminal) showed the splash screen, but choosing Host left the screen black after `"Starting Tor daemon (may take 30-60s)..."`. Resolved and verified working both via double-click and terminal invocation prior to `-v` work.
 - **Historical panic screenshot (`2026-08-23`):** Early `.\veil.exe --listen` session experienced `Error: program was killed: program experienced a panic` during SAS/TOFU iteration (artifact preserved in conversation storage; resolved before `c73bbec` / subsequent testing).
-- **Open gap — `--change-passphrase`:** Flag and `StateChangePassphrase` exist, but `Update()`/`View()` handlers are unimplemented. Workaround: delete `~/.veil/identity.key` and relaunch to create a new identity and passphrase.
+- **Resolved (`2026-12-26`, M2):** `--change-passphrase` and `StateChangePassphrase` are now fully wired via both CLI flag and Main Menu.
