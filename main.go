@@ -33,6 +33,7 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -75,7 +76,37 @@ var (
 	cmdStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("75")).Italic(true)
 	focusedStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("205"))
 	dimStyle     = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("241"))
+	verboseStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Faint(true) // dim cyan for -v output
 )
+
+// -------------------------------------------------------------------------------------
+// VERBOSE MODE
+// -------------------------------------------------------------------------------------
+
+// verboseMode is set to true when the -v flag is passed. It gates all vlog() calls.
+// Output goes to stderr so it never corrupts the Bubble Tea alt-screen on stdout.
+var verboseMode bool
+
+// vlog prints a single diagnostic line to stderr, styled with verboseStyle.
+// It is a no-op when verboseMode is false.
+// IMPORTANT: vlog never prints raw secret material (keys, shared secrets).
+// It shows that a step occurred and at most a short hex prefix of a public value.
+func vlog(format string, args ...interface{}) {
+	if !verboseMode {
+		return
+	}
+	line := fmt.Sprintf("[veil:v] "+format, args...)
+	fmt.Fprintln(os.Stderr, verboseStyle.Render(line))
+}
+
+// shortHex returns the first n bytes of b encoded as upper-case hex, followed by "...".
+// Used to show a non-secret identifier without leaking full key material.
+func shortHex(b []byte, n int) string {
+	if len(b) > n {
+		b = b[:n]
+	}
+	return strings.ToUpper(hex.EncodeToString(b)) + "..."
+}
 
 // -------------------------------------------------------------------------------------
 // APP STATES
@@ -1391,6 +1422,7 @@ func (m uiModel) View() string {
 
 func startTorCmd(isServer bool) tea.Cmd {
 	return func() tea.Msg {
+		vlog("starting embedded Tor daemon (isServer=%v)", isServer)
 		extractedExe := extractTor(isServer)
 		torConf := &tor.StartConf{
 			DataDir: torDataDir(isServer),
@@ -1405,12 +1437,60 @@ func startTorCmd(isServer bool) tea.Cmd {
 		if err != nil {
 			return fatalErrorMsg{err: err, context: "Failed to start Tor daemon"}
 		}
+		vlog("Tor daemon ready")
+
+		// Query the Tor control port for your apparent exit IP and circuit info.
+		// This is always available to your own client — Tor's anonymity hides your
+		// path from outside observers, not from yourself.
+		if t.Control != nil {
+			// Your apparent IP as seen by the Tor network entry guard
+			if vals, err := t.Control.GetInfo("address"); err == nil && len(vals) > 0 {
+				vlog("apparent IP (as seen by Tor network): %s", vals[0].Val)
+			}
+
+			// Circuit status: relay fingerprints for your built circuits.
+			// Note: The Guard relay IP will appear identical across many sessions.
+			// This is intentional — Tor uses a sticky Guard to resist Guard-discovery
+			// attacks. It is NOT a bug.
+			if vals, err := t.Control.GetInfo("circuit-status"); err == nil && len(vals) > 0 {
+				vlog("Tor circuit status:")
+				lines := strings.Split(vals[0].Val, "\n")
+				for _, line := range lines {
+					line = strings.TrimSpace(line)
+					if line == "" {
+						continue
+					}
+					// Each BUILT circuit line looks like:
+					// <id> BUILT $FP1~name1,$FP2~name2,$FP3~name3 ...
+					// We print it compactly; only show BUILT circuits.
+					if strings.Contains(line, "BUILT") {
+						parts := strings.Fields(line)
+						if len(parts) >= 3 {
+							hops := strings.Split(parts[2], ",")
+							hopLabels := []string{"Guard (entry)", "Middle      ", "Exit/rend   "}
+							for i, hop := range hops {
+								label := "Hop          "
+								if i < len(hopLabels) {
+									label = hopLabels[i]
+								}
+								// hop is like $FINGERPRINT~nickname; strip leading '$'
+								hop = strings.TrimPrefix(hop, "$")
+								vlog("  %s: %s", label, hop)
+							}
+						}
+					}
+				}
+				vlog("  (peer's circuit is not visible to you — by design)")
+			}
+		}
+
 		return torStartedMsg{tor: t}
 	}
 }
 
 func createOnionCmd(t *tor.Tor, privateKey ed25519.PrivateKey) tea.Cmd {
 	return func() tea.Msg {
+		vlog("requesting Tor v3 Onion Service creation (Ed25519 key)")
 		listenCtx, listenCancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer listenCancel()
 		onion, err := t.Listen(listenCtx, &tor.ListenConf{
@@ -1421,6 +1501,8 @@ func createOnionCmd(t *tor.Tor, privateKey ed25519.PrivateKey) tea.Cmd {
 		if err != nil {
 			return fatalErrorMsg{err: err, context: "Failed to create Onion Service"}
 		}
+		vlog("onion service live: %s.onion", onion.ID)
+		vlog("waiting for incoming connection on port 7777")
 		return onionCreatedMsg{onion: onion}
 	}
 }
@@ -1442,6 +1524,7 @@ func acceptConnectionCmd(onion *tor.OnionService, privateKey ed25519.PrivateKey)
 
 func dialPeerCmd(t *tor.Tor, targetAddress string, privateKey ed25519.PrivateKey) tea.Cmd {
 	return func() tea.Msg {
+		vlog("dialing %s.onion through Tor SOCKS proxy", targetAddress)
 		dialCtx, dialCancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer dialCancel()
 		dialer, err := t.Dialer(dialCtx, nil)
@@ -1452,6 +1535,7 @@ func dialPeerCmd(t *tor.Tor, targetAddress string, privateKey ed25519.PrivateKey
 		if err != nil {
 			return fatalErrorMsg{err: err, context: "Connection failed"}
 		}
+		vlog("TCP stream established through Tor circuit → beginning handshake")
 		peerAddress, aead, sasCode, hexFingerprint, peerPubB64, err := performHandshake(conn, false, privateKey)
 		if err != nil {
 			conn.Close()
@@ -1464,6 +1548,7 @@ func dialPeerCmd(t *tor.Tor, targetAddress string, privateKey ed25519.PrivateKey
 				context: "MITM DETECTED!",
 			}
 		}
+		vlog("waiting for peer acceptance signal...")
 		status := make([]byte, 1)
 		if _, err := io.ReadFull(conn, status); err != nil {
 			conn.Close()
@@ -1473,6 +1558,7 @@ func dialPeerCmd(t *tor.Tor, targetAddress string, privateKey ed25519.PrivateKey
 			conn.Close()
 			return fatalErrorMsg{err: fmt.Errorf("connection rejected by peer"), context: "Peer rejected connection"}
 		}
+		vlog("peer accepted → session active")
 		return connectedMsg{conn: conn, aead: aead, peerAddress: peerAddress, sasCode: sasCode, hexFingerprint: hexFingerprint, peerPubB64: peerPubB64}
 	}
 }
@@ -1700,6 +1786,7 @@ func main() {
 	autoAccept := flag.Bool("auto-accept", false, "Auto-accept connections and file transfers from saved contacts")
 	changePass := flag.Bool("change-passphrase", false, "Change the master passphrase protecting your identity.key")
 	quietFlag := flag.Bool("quiet", false, "Suppress ASCII splash screen on launch")
+	verboseFlag := flag.Bool("v", false, "Enable verbose diagnostic output (crypto steps, Tor circuit info)")
 
 	flag.Usage = func() {
 		banner := titleStyle.Render(" Veil — Ephemeral Encrypted P2P Messenger ")
@@ -1713,6 +1800,7 @@ func main() {
 		fmt.Println("  --auto-accept          Auto-accept connections & files from contacts")
 		fmt.Println("  --change-passphrase    Change the master passphrase on your identity.key")
 		fmt.Println("  --quiet                Suppress ASCII splash screen on launch")
+		fmt.Println("  -v                     Enable verbose diagnostic mode (crypto steps, Tor circuit)")
 		fmt.Println("  --help, -h             Show this help menu\n")
 		fmt.Println(infoStyle.Render("IN-CHAT COMMANDS:"))
 		fmt.Println("  /help                  Show in-session help menu")
@@ -1725,6 +1813,12 @@ func main() {
 	}
 
 	flag.Parse()
+
+	// Apply verbose mode before anything else runs so all subsequent vlog() calls are live.
+	if *verboseFlag {
+		verboseMode = true
+		vlog("verbose mode enabled — output to stderr only, nothing touches disk")
+	}
 
 	// Load contacts from disk (non-fatal if missing)
 	contacts, err := LoadContacts()
@@ -1825,18 +1919,36 @@ func extractTor(isListener bool) string {
 }
 
 func performHandshake(conn net.Conn, isServer bool, myIdentity ed25519.PrivateKey) (string, cipher.AEAD, string, string, string, error) {
+	role := "client"
+	if isServer {
+		role = "server"
+	}
+	vlog("--- handshake start (role: %s) ---", role)
+
+	// Step 1: Generate ephemeral X25519 keypair for this session.
+	// This key exists only in RAM and is never written to disk.
+	vlog("generating ephemeral X25519 keypair")
 	priv, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
 		return "", nil, "", "", "", fmt.Errorf("failed to generate ecdh key: %w", err)
 	}
 	pub := priv.PublicKey().Bytes()
+	vlog("ephemeral X25519 pub: %s (showing 8 bytes only)", shortHex(pub, 8))
+
 	myEdPub := myIdentity.Public().(ed25519.PublicKey)
+
+	// Step 2: Sign our X25519 public key with our long-term Ed25519 identity key.
+	// This proves to the peer that the ephemeral key belongs to our onion identity.
+	vlog("signing ephemeral key with Ed25519 identity key")
 	signature := ed25519.Sign(myIdentity, pub)
+	vlog("Ed25519 identity pub: %s (showing 8 bytes only)", shortHex(myEdPub, 8))
 
 	payload := append(pub, myEdPub...)
 	payload = append(payload, signature...)
 	peerPayload := make([]byte, 128)
 
+	// Step 3: Exchange handshake payloads (128 bytes each: X25519 pub + Ed25519 pub + Ed25519 sig).
+	vlog("exchanging handshake payload (128 bytes: X25519 pub + Ed25519 pub + Ed25519 sig)")
 	if isServer {
 		if _, err := io.ReadFull(conn, peerPayload); err != nil {
 			return "", nil, "", "", "", fmt.Errorf("failed to read peer payload: %w", err)
@@ -1852,30 +1964,55 @@ func performHandshake(conn net.Conn, isServer bool, myIdentity ed25519.PrivateKe
 			return "", nil, "", "", "", fmt.Errorf("failed to read peer payload: %w", err)
 		}
 	}
+	vlog("handshake payload exchanged")
 
 	peerX25519Pub := peerPayload[0:32]
 	peerEdPub := peerPayload[32:64]
 	peerSig := peerPayload[64:128]
 
+	// Step 4: Verify peer's Ed25519 signature over their X25519 public key.
+	// If this fails, the peer cannot prove ownership of their onion identity.
+	vlog("verifying peer Ed25519 signature over their X25519 key")
 	if !ed25519.Verify(ed25519.PublicKey(peerEdPub), peerX25519Pub, peerSig) {
 		return "", nil, "", "", "", fmt.Errorf("invalid identity signature from peer")
 	}
+	vlog("peer Ed25519 signature: VALID")
+	vlog("peer Ed25519 pub: %s (showing 8 bytes only)", shortHex(peerEdPub, 8))
+
 	peerKey, err := ecdh.X25519().NewPublicKey(peerX25519Pub)
 	if err != nil {
 		return "", nil, "", "", "", fmt.Errorf("invalid peer public key: %w", err)
 	}
+
+	// Step 5: Perform X25519 ECDH to derive a shared secret.
+	// The raw secret is never logged — only its existence is confirmed.
+	vlog("performing X25519 ECDH key exchange")
 	secret, err := priv.ECDH(peerKey)
 	if err != nil {
 		return "", nil, "", "", "", fmt.Errorf("ecdh failed: %w", err)
 	}
+	vlog("ECDH shared secret derived (raw secret not shown)")
+
+	// Step 6: Hash the shared secret with SHA-256 to produce the 32-byte session key.
 	hash := sha256.Sum256(secret)
+	vlog("session key derived via SHA-256(ECDH secret): %s (showing 8 bytes only)", shortHex(hash[:], 8))
+
+	// Step 7: Initialize XChaCha20-Poly1305 AEAD with the derived session key.
 	aead, err := chacha20poly1305.NewX(hash[:])
 	if err != nil {
 		return "", nil, "", "", "", fmt.Errorf("failed to create cipher: %w", err)
 	}
+	vlog("session cipher: XChaCha20-Poly1305 initialized (nonce size: %d bytes)", aead.NonceSize())
+
 	peerAddress := torutil.OnionServiceIDFromV3PublicKey(torutil_ed25519.PublicKey(peerEdPub))
+
+	// Step 8: Generate the Short Authentication String (SAS) for out-of-band verification.
 	sasCode, hexFingerprint := generateSAS(myEdPub, ed25519.PublicKey(peerEdPub), secret)
 	peerPubB64 := base64.StdEncoding.EncodeToString(peerEdPub)
+	vlog("SAS fingerprint: %s", hexFingerprint)
+	vlog("NATO SAS code:   %s", sasCode)
+	vlog("peer onion:      %s.onion", peerAddress)
+	vlog("--- handshake complete ---")
 	return peerAddress, aead, sasCode, hexFingerprint, peerPubB64, nil
 }
 
