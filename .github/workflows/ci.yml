@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-windows:
+    name: Vet, Test (-race) & Build (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run unit tests with race detector
+        env:
+          CGO_ENABLED: '1'
+        run: go test -race -v ./...
+
+      - name: Build veil.exe
+        run: go build -o veil.exe .
+
+      - name: Smoke test --help
+        run: .\veil.exe --help
+
+  cross-check-linux:
+    name: Cross-Compile Check (Linux -> Windows amd64)
+    runs-on: ubuntu-latest
+    env:
+      GOOS: windows
+      GOARCH: amd64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run go vet (windows/amd64)
+        run: go vet ./...
+
+      - name: Build veil.exe (windows/amd64)
+        run: go build -o veil.exe .
