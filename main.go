@@ -26,16 +26,14 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/cipher"
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -57,7 +55,6 @@ import (
 	"github.com/cretz/bine/tor"
 	"github.com/cretz/bine/torutil"
 	torutil_ed25519 "github.com/cretz/bine/torutil/ed25519"
-	"golang.org/x/crypto/chacha20poly1305"
 )
 
 //go:embed tor.exe
@@ -163,14 +160,6 @@ func (i contactItem) Description() string {
 
 func (i contactItem) FilterValue() string { return i.name }
 
-// Message type headers
-const (
-	MsgTypeChat         byte = 0x00
-	MsgTypeFileOffer    byte = 0x01
-	MsgTypeFileResponse byte = 0x02
-	MsgTypeFileChunk    byte = 0x03
-)
-
 type FileOfferPayload struct {
 	Name string `json:"name"`
 	Size int64  `json:"size"`
@@ -203,7 +192,7 @@ type torStartedMsg struct{ tor *tor.Tor }
 type onionCreatedMsg struct{ onion *tor.OnionService }
 type incomingConnectionMsg struct {
 	conn           net.Conn
-	aead           cipher.AEAD
+	sess           *sessionConn
 	peerAddress    string
 	sasCode        string
 	hexFingerprint string
@@ -211,7 +200,7 @@ type incomingConnectionMsg struct {
 }
 type connectedMsg struct {
 	conn           net.Conn
-	aead           cipher.AEAD
+	sess           *sessionConn
 	peerAddress    string
 	sasCode        string
 	hexFingerprint string
@@ -247,7 +236,7 @@ type uiModel struct {
 	t                    *tor.Tor
 	onion                *tor.OnionService
 	conn                 net.Conn
-	aead                 cipher.AEAD
+	sess                 *sessionConn
 	peerAddress          string
 	peerNick             string // nickname if peer is a saved contact
 	peerPubB64           string // base64 Ed25519 pubkey from current session handshake
@@ -434,6 +423,9 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyMsg:
 		if msg.Type == tea.KeyCtrlC {
+			if m.sess != nil {
+				m.sess.StopCoverTraffic()
+			}
 			wipeBytes(m.rootKey)
 			wipeBytes(m.myIdentity)
 			wipeBytes(m.tempPassBuf)
@@ -855,7 +847,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case incomingConnectionMsg:
 			m.conn = msg.conn
-			m.aead = msg.aead
+			m.sess = msg.sess
 			m.peerAddress = msg.peerAddress
 			m.sasCode = msg.sasCode
 			m.hexFingerprint = msg.hexFingerprint
@@ -880,6 +872,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if _, err := m.conn.Write([]byte{0x01}); err != nil {
 					m.conn.Close()
 					m.conn = nil
+					m.sess = nil
 					m.state = StateFatalError
 					m.fatalError = "Failed to send acceptance signal: " + err.Error()
 					return m, nil
@@ -891,7 +884,10 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				} else {
 					m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
 				}
-				m.chatSub = startReader(m.conn, m.aead)
+				if m.sess != nil {
+					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
+				}
+				m.chatSub = startReader(m.sess)
 				return m, tea.Batch(cmd, waitForChatMsg(m.chatSub), textarea.Blink)
 			}
 			m.state = StatePrompt
@@ -899,7 +895,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case connectedMsg:
 			m.conn = msg.conn
-			m.aead = msg.aead
+			m.sess = msg.sess
 			m.peerAddress = msg.peerAddress
 			m.sasCode = msg.sasCode
 			m.hexFingerprint = msg.hexFingerprint
@@ -927,7 +923,10 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
 			}
-			m.chatSub = startReader(m.conn, m.aead)
+			if m.sess != nil {
+				m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
+			}
+			m.chatSub = startReader(m.sess)
 			return m, tea.Batch(cmd, waitForChatMsg(m.chatSub), textarea.Blink)
 
 		case fatalErrorMsg:
@@ -947,10 +946,17 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.state = StateChat
 				m.messages = []string{}
 				m.viewport.SetContent(infoStyle.Render("E2EE session established with " + m.peerDisplayName() + ". Type /add <name> to save this contact."))
-				m.chatSub = startReader(m.conn, m.aead)
+				if m.sess != nil {
+					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
+				}
+				m.chatSub = startReader(m.sess)
 				return m, tea.Batch(waitForChatMsg(m.chatSub), textarea.Blink)
 			} else if val == "n" || msg.Type == tea.KeyEsc {
 				m.conn.Write([]byte{0x00})
+				if m.sess != nil {
+					m.sess.StopCoverTraffic()
+					m.sess = nil
+				}
 				m.conn.Close()
 				m.state = StateLoading
 				m.loadingMsg = "Connection rejected.\nListening at " + m.onion.ID + ".onion\nWaiting for connections..."
@@ -1129,7 +1135,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							Size: info.Size(),
 						}
 						payload, _ := json.Marshal(offer)
-						if err := sendFrame(m.conn, m.aead, MsgTypeFileOffer, payload); err != nil {
+						if err := m.sess.SendFrame(MsgTypeFileOffer, payload); err != nil {
 							m.appendSystem("Failed to send file offer: " + err.Error())
 						} else {
 							m.appendSystem(cmdStyle.Render(fmt.Sprintf("Sent file offer: \"%s\" (%s). Waiting for peer...", offer.Name, formatSize(offer.Size))))
@@ -1144,7 +1150,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					if m.pendingOffer == nil {
 						m.appendSystem("No pending file offer to accept.")
 					} else if safeName, err := sanitizeDownloadName(m.pendingOffer.Name); err != nil {
-						sendFrame(m.conn, m.aead, MsgTypeFileResponse, []byte{0x00})
+						m.sess.SendFrame(MsgTypeFileResponse, []byte{0x00})
 						m.appendSystem(errorStyle.Render("Blocked unsafe file offer filename: " + err.Error()))
 						m.pendingOffer = nil
 					} else {
@@ -1165,7 +1171,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 								IsSending:   false,
 								OutputFile:  f,
 							}
-							sendFrame(m.conn, m.aead, MsgTypeFileResponse, []byte{0x01})
+							m.sess.SendFrame(MsgTypeFileResponse, []byte{0x01})
 							m.appendSystem(cmdStyle.Render(fmt.Sprintf("Accepted file \"%s\". Receiving...", safeName)))
 							progressLine := renderProgressBar(0, m.pendingOffer.Size, time.Now(), false)
 							m.messages = append(m.messages, progressLine)
@@ -1182,7 +1188,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					if m.pendingOffer == nil {
 						m.appendSystem("No pending file offer to reject.")
 					} else {
-						sendFrame(m.conn, m.aead, MsgTypeFileResponse, []byte{0x00})
+						m.sess.SendFrame(MsgTypeFileResponse, []byte{0x00})
 						m.appendSystem(cmdStyle.Render(fmt.Sprintf("Rejected file offer for \"%s\".", m.pendingOffer.Name)))
 						m.pendingOffer = nil
 					}
@@ -1191,8 +1197,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, tea.Batch(tiCmd, vpCmd)
 				}
 
-				// ── Regular message — encrypt & send ───────────────────────────
-				if err := sendFrame(m.conn, m.aead, MsgTypeChat, []byte(content)); err != nil {
+				// ── Regular message — pad, encrypt & send ───────────────────────
+				if err := m.sess.SendFrame(MsgTypeChat, []byte(content)); err != nil {
 					m.appendSystem("Failed to send message: " + err.Error())
 				} else {
 					m.messages = append(m.messages, myMsgStyle.Render("YOU: ")+content)
@@ -1230,7 +1236,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.fileOffer != nil {
 				if m.autoAccept && m.peerNick != "" {
 					if safeName, err := sanitizeDownloadName(msg.fileOffer.Name); err != nil {
-						sendFrame(m.conn, m.aead, MsgTypeFileResponse, []byte{0x00})
+						m.sess.SendFrame(MsgTypeFileResponse, []byte{0x00})
 						m.appendSystem(errorStyle.Render("Blocked unsafe auto-accept file offer filename: " + err.Error()))
 					} else {
 						home, _ := os.UserHomeDir()
@@ -1248,7 +1254,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 								IsSending:   false,
 								OutputFile:  f,
 							}
-							sendFrame(m.conn, m.aead, MsgTypeFileResponse, []byte{0x01})
+							m.sess.SendFrame(MsgTypeFileResponse, []byte{0x01})
 							m.appendSystem(cmdStyle.Render(fmt.Sprintf("Auto-accepted file \"%s\". Receiving...", safeName)))
 							progressLine := renderProgressBar(0, msg.fileOffer.Size, time.Now(), false)
 							m.messages = append(m.messages, progressLine)
@@ -1278,7 +1284,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							m.messages = append(m.messages, pLine)
 							m.activeTransfer.ProgressMsgIdx = len(m.messages) - 1
 							m.progressSub = make(chan fileProgressMsg, 100)
-							sendCmd := sendFileChunksCmd(m.conn, m.aead, m.sendingFilePath, m.progressSub)
+							sendCmd := sendFileChunksCmd(m.sess, m.sendingFilePath, m.progressSub)
 							m.viewport.SetContent(strings.Join(m.messages, "\n"))
 							m.viewport.GotoBottom()
 							return m, tea.Batch(tiCmd, vpCmd, sendCmd, waitForChatMsg(m.chatSub))
@@ -1328,6 +1334,10 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg, ok := msg.(tea.KeyMsg); ok {
 			switch msg.String() {
 			case "n", "N", "esc":
+				if m.sess != nil {
+					m.sess.StopCoverTraffic()
+					m.sess = nil
+				}
 				if m.conn != nil {
 					if m.isServer {
 						_, _ = m.conn.Write([]byte{0x00})
@@ -1342,6 +1352,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					if _, err := m.conn.Write([]byte{0x01}); err != nil {
 						m.conn.Close()
 						m.conn = nil
+						m.sess = nil
 						m.state = StateFatalError
 						m.fatalError = "Failed to send acceptance signal: " + err.Error()
 						return m, nil
@@ -1351,7 +1362,10 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.state = StateChat
 				m.appendSystem(errorStyle.Render("⚠ CONTINUED UNVERIFIED AFTER KEY MISMATCH WARNING!"))
 				m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
-				m.chatSub = startReader(m.conn, m.aead)
+				if m.sess != nil {
+					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
+				}
+				m.chatSub = startReader(m.sess)
 				return m, tea.Batch(waitForChatMsg(m.chatSub), textarea.Blink)
 			}
 		}
@@ -1699,12 +1713,12 @@ func acceptConnectionCmd(onion *tor.OnionService, privateKey ed25519.PrivateKey)
 		if err != nil {
 			return fatalErrorMsg{err: err, context: "Failed to accept connection"}
 		}
-		peerAddress, aead, sasCode, hexFingerprint, peerPubB64, err := performHandshake(conn, true, privateKey)
+		peerAddress, sess, sasCode, hexFingerprint, peerPubB64, err := performHandshake(conn, true, privateKey)
 		if err != nil {
 			conn.Close()
 			return fatalErrorMsg{err: err, context: "Handshake failed"}
 		}
-		return incomingConnectionMsg{conn: conn, aead: aead, peerAddress: peerAddress, sasCode: sasCode, hexFingerprint: hexFingerprint, peerPubB64: peerPubB64}
+		return incomingConnectionMsg{conn: conn, sess: sess, peerAddress: peerAddress, sasCode: sasCode, hexFingerprint: hexFingerprint, peerPubB64: peerPubB64}
 	}
 }
 
@@ -1722,7 +1736,7 @@ func dialPeerCmd(t *tor.Tor, targetAddress string, privateKey ed25519.PrivateKey
 			return fatalErrorMsg{err: err, context: "Connection failed"}
 		}
 		vlog("TCP stream established through Tor circuit → beginning handshake")
-		peerAddress, aead, sasCode, hexFingerprint, peerPubB64, err := performHandshake(conn, false, privateKey)
+		peerAddress, sess, sasCode, hexFingerprint, peerPubB64, err := performHandshake(conn, false, privateKey)
 		if err != nil {
 			conn.Close()
 			return fatalErrorMsg{err: err, context: "Handshake failed"}
@@ -1745,30 +1759,8 @@ func dialPeerCmd(t *tor.Tor, targetAddress string, privateKey ed25519.PrivateKey
 			return fatalErrorMsg{err: fmt.Errorf("connection rejected by peer"), context: "Peer rejected connection"}
 		}
 		vlog("peer accepted → session active")
-		return connectedMsg{conn: conn, aead: aead, peerAddress: peerAddress, sasCode: sasCode, hexFingerprint: hexFingerprint, peerPubB64: peerPubB64}
+		return connectedMsg{conn: conn, sess: sess, peerAddress: peerAddress, sasCode: sasCode, hexFingerprint: hexFingerprint, peerPubB64: peerPubB64}
 	}
-}
-
-func sendFrame(conn net.Conn, aead cipher.AEAD, msgType byte, payload []byte) error {
-	plaintext := make([]byte, 1+len(payload))
-	plaintext[0] = msgType
-	copy(plaintext[1:], payload)
-
-	nonce := make([]byte, aead.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return err
-	}
-	ciphertext := aead.Seal(nil, nonce, plaintext, nil)
-	frame := append(nonce, ciphertext...)
-	lenBuf := make([]byte, 2)
-	binary.BigEndian.PutUint16(lenBuf, uint16(len(frame)))
-	if _, err := conn.Write(lenBuf); err != nil {
-		return err
-	}
-	if _, err := conn.Write(frame); err != nil {
-		return err
-	}
-	return nil
 }
 
 // sanitizeDownloadName validates an incoming file-offer name so it cannot escape ~/Downloads/.
@@ -1868,7 +1860,7 @@ func renderProgressBar(transferred, total int64, startTime time.Time, isSending 
 		bar, pct, formatSize(transferred), formatSize(total), formatSize(int64(speed)), etaSec/60, etaSec%60, direction)
 }
 
-func sendFileChunksCmd(conn net.Conn, aead cipher.AEAD, filePath string, ch chan fileProgressMsg) tea.Cmd {
+func sendFileChunksCmd(sess *sessionConn, filePath string, ch chan fileProgressMsg) tea.Cmd {
 	go func() {
 		f, err := os.Open(filePath)
 		if err != nil {
@@ -1884,13 +1876,13 @@ func sendFileChunksCmd(conn net.Conn, aead cipher.AEAD, filePath string, ch chan
 		}
 
 		total := info.Size()
-		buf := make([]byte, 32768)
+		buf := make([]byte, fileChunkSize)
 		var sent int64
 
 		for {
 			n, readErr := f.Read(buf)
 			if n > 0 {
-				if err := sendFrame(conn, aead, MsgTypeFileChunk, buf[:n]); err != nil {
+				if err := sess.SendFrame(MsgTypeFileChunk, buf[:n]); err != nil {
 					ch <- fileProgressMsg{err: err}
 					return
 				}
@@ -1918,42 +1910,29 @@ func waitForProgressMsg(ch chan fileProgressMsg) tea.Cmd {
 	}
 }
 
-func startReader(conn net.Conn, aead cipher.AEAD) chatStream {
+func startReader(sess *sessionConn) chatStream {
 	ch := make(chan chatMsg)
+	if sess == nil {
+		return chatStream{ch: ch}
+	}
 	go func() {
-		lenBuf := make([]byte, 2)
 		for {
-			if _, err := io.ReadFull(conn, lenBuf); err != nil {
+			msgType, payload, err := sess.ReadFrame()
+			if err != nil {
+				if errors.Is(err, ErrFrameTampered) {
+					ch <- chatMsg{content: "[Decryption failed — tampering detected?]", system: true}
+					continue
+				}
+				sess.StopCoverTraffic()
 				ch <- chatMsg{content: "[Connection dropped by peer]", system: true, dropped: true}
 				return
 			}
-			msgLen := binary.BigEndian.Uint16(lenBuf)
-			if msgLen == 0 {
-				continue
-			}
-			cipherText := make([]byte, msgLen)
-			if _, err := io.ReadFull(conn, cipherText); err != nil {
-				ch <- chatMsg{content: "[Failed to read message]", system: true, dropped: true}
-				return
-			}
-			if len(cipherText) < aead.NonceSize() {
-				continue
-			}
-			nonce := cipherText[:aead.NonceSize()]
-			actualCiphertext := cipherText[aead.NonceSize():]
-			plaintext, err := aead.Open(nil, nonce, actualCiphertext, nil)
-			if err != nil {
-				ch <- chatMsg{content: "[Decryption failed — tampering detected?]", system: true}
-				continue
-			}
-			if len(plaintext) == 0 {
-				continue
-			}
-
-			msgType := plaintext[0]
-			payload := plaintext[1:]
 
 			switch msgType {
+			case MsgTypeDummy:
+				// Cover traffic — silently discard.
+				continue
+
 			case MsgTypeChat:
 				ch <- chatMsg{content: string(payload), system: false}
 
@@ -2121,7 +2100,7 @@ func extractTor(isListener bool) string {
 	return exePath
 }
 
-func performHandshake(conn net.Conn, isServer bool, myIdentity ed25519.PrivateKey) (string, cipher.AEAD, string, string, string, error) {
+func performHandshake(conn net.Conn, isServer bool, myIdentity ed25519.PrivateKey) (string, *sessionConn, string, string, string, error) {
 	role := "client"
 	if isServer {
 		role = "server"
@@ -2188,35 +2167,33 @@ func performHandshake(conn net.Conn, isServer bool, myIdentity ed25519.PrivateKe
 	}
 
 	// Step 5: Perform X25519 ECDH to derive a shared secret.
-	// The raw secret is never logged — only its existence is confirmed.
+	// The raw secret is never logged and is wiped immediately after key/SAS derivation.
 	vlog("performing X25519 ECDH key exchange")
 	secret, err := priv.ECDH(peerKey)
 	if err != nil {
 		return "", nil, "", "", "", fmt.Errorf("ecdh failed: %w", err)
 	}
+	defer wipeBytes(secret)
 	vlog("ECDH shared secret derived (raw secret not shown)")
 
-	// Step 6: Hash the shared secret with SHA-256 to produce the 32-byte session key.
-	hash := sha256.Sum256(secret)
-	vlog("session key derived via SHA-256(ECDH secret) (key material not shown)")
-
-	// Step 7: Initialize XChaCha20-Poly1305 AEAD with the derived session key.
-	aead, err := chacha20poly1305.NewX(hash[:])
+	// Step 6: Derive transcript-bound directional XChaCha20-Poly1305 session ciphers via HKDF-SHA256.
+	sendAEAD, recvAEAD, err := deriveSessionKeys(secret, pub, peerX25519Pub, myEdPub, ed25519.PublicKey(peerEdPub), isServer)
 	if err != nil {
-		return "", nil, "", "", "", fmt.Errorf("failed to create cipher: %w", err)
+		return "", nil, "", "", "", err
 	}
-	vlog("session cipher: XChaCha20-Poly1305 initialized (nonce size: %d bytes)", aead.NonceSize())
+	vlog("directional session ciphers derived via HKDF-SHA256 (key material not shown)")
+	vlog("session cipher: XChaCha20-Poly1305 initialized (nonce size: %d bytes, padded framing active)", sendAEAD.NonceSize())
 
 	peerAddress := torutil.OnionServiceIDFromV3PublicKey(torutil_ed25519.PublicKey(peerEdPub))
 
-	// Step 8: Generate the Short Authentication String (SAS) for out-of-band verification.
+	// Step 7: Generate the Short Authentication String (SAS) for out-of-band verification.
 	sasCode, hexFingerprint := generateSAS(myEdPub, ed25519.PublicKey(peerEdPub), secret)
 	peerPubB64 := base64.StdEncoding.EncodeToString(peerEdPub)
 	vlog("SAS fingerprint: %s", hexFingerprint)
 	vlog("NATO SAS code:   %s", sasCode)
 	vlog("peer onion:      %s.onion", peerAddress)
 	vlog("--- handshake complete ---")
-	return peerAddress, aead, sasCode, hexFingerprint, peerPubB64, nil
+	return peerAddress, newSessionConn(conn, sendAEAD, recvAEAD), sasCode, hexFingerprint, peerPubB64, nil
 }
 
 func torDataDir(isListener bool) string {

@@ -1,22 +1,78 @@
 package main
 
 import (
+	"bytes"
+	"crypto/cipher"
 	"crypto/ed25519"
+	"crypto/hkdf"
 	"crypto/sha256"
 	"fmt"
 
 	"golang.org/x/crypto/argon2"
+	"golang.org/x/crypto/chacha20poly1305"
 )
 
 const (
 	saltSize  = 16
 	nonceSize = 24
+
+	hkdfSaltSessionV2 = "VEIL-SESSION-SALT-v2"
+	hkdfInfoC2SV2     = "VEIL-SESSION-C2S-v2"
+	hkdfInfoS2CV2     = "VEIL-SESSION-S2C-v2"
 )
 
 // deriveKeyBytes derives a 32-byte KEK from passphrase bytes using Argon2id.
 func deriveKeyBytes(passphrase, salt []byte) []byte {
 	// Argon2id parameters: Time=3, Memory=64MB, Threads=4, KeyLen=32
 	return argon2.IDKey(passphrase, salt, 3, 64*1024, 4, 32)
+}
+
+// deriveSessionKeys derives transcript-bound directional XChaCha20-Poly1305 AEAD ciphers
+// for client-to-server (C2S) and server-to-client (S2C) traffic using stdlib HKDF-SHA256.
+// Distinct directional keys prevent reflection attacks across a single session.
+func deriveSessionKeys(secret, myX25519Pub, peerX25519Pub []byte, myEdPub, peerEdPub ed25519.PublicKey, isServer bool) (sendAEAD, recvAEAD cipher.AEAD, err error) {
+	e1, e2 := myX25519Pub, peerX25519Pub
+	if bytes.Compare(e1, e2) > 0 {
+		e1, e2 = e2, e1
+	}
+	id1, id2 := []byte(myEdPub), []byte(peerEdPub)
+	if bytes.Compare(id1, id2) > 0 {
+		id1, id2 = id2, id1
+	}
+
+	th := sha256.New()
+	th.Write([]byte(hkdfSaltSessionV2))
+	th.Write(e1)
+	th.Write(e2)
+	th.Write(id1)
+	th.Write(id2)
+	salt := th.Sum(nil)
+
+	c2sKey, err := hkdf.Key(sha256.New, secret, salt, hkdfInfoC2SV2, 32)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to derive C2S session key: %w", err)
+	}
+	defer wipeBytes(c2sKey)
+
+	s2cKey, err := hkdf.Key(sha256.New, secret, salt, hkdfInfoS2CV2, 32)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to derive S2C session key: %w", err)
+	}
+	defer wipeBytes(s2cKey)
+
+	c2sAEAD, err := chacha20poly1305.NewX(c2sKey)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to initialize C2S cipher: %w", err)
+	}
+	s2cAEAD, err := chacha20poly1305.NewX(s2cKey)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to initialize S2C cipher: %w", err)
+	}
+
+	if isServer {
+		return s2cAEAD, c2sAEAD, nil
+	}
+	return c2sAEAD, s2cAEAD, nil
 }
 
 // natoAlphabet maps 36 indices (0-35) to NATO words and digits 0-9.
