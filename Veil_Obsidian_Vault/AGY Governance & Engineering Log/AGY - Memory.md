@@ -35,8 +35,18 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 9 entries
-> > [!abstract]- `2026-12-26` · **6 entries**
+> [!example]- **Week 4** · 2 days · 10 entries
+> > [!abstract]- `2026-12-26` · **7 entries**
+> > > [!note]- `20:36` — Synced Docs & Vault Specs for M4 `/panic` & Canary Mode
+> > > - **Category:** Documentation / Governance
+> > > - **Summary:** Updated root and vault `README.md`, [[Project Summary]], [[Cryptography & Identity Architecture]], [[Tor Integration & Verbose Diagnostics]], and [[Important Reminders & Follow-Ups]] for M4's `/panic` (`F12` + `--shred`) RAM wipe and Canary Mode (`canary.sha256` + extracted `tor.exe` integrity check).
+> > > - **Affected Notes / Files:**
+> > >   - `README.md` & `Master Hubs & Overview/README.md` — Added `--canary-verify`/`--canary-update`, `/panic`, `canary.sha256`, and checked off Phase 4 items.
+> > >   - `Master Hubs & Overview/Project Summary.md` — Added `panic.go`/`canary.go` and tests; checked off `[P4.6]`.
+> > >   - `Core Technical Specifications/Cryptography & Identity Architecture.md` & `Tor Integration & Verbose Diagnostics.md` — Recorded M4 resolution, Go GC caveat, and `verifyExtractedTor()`.
+> > >   - `Master Hubs & Overview/Important Reminders & Follow-Ups.md` — Checked off `/panic` and Canary Mode.
+> > > - **Verification:** Confirmed zero broken WikiLinks and exact Week/Day counters.
+> > > - **Follow-Ups:** Close GitHub issue `#22` (`[P4.6]`), commit & push M4 upon approval, and prepare for `[P4.7]` external security audit.
 > > > [!note]- `20:28` — Synced Docs & Vault Specs for M3 HKDF-SHA256 & Traffic Padding
 > > > - **Category:** Documentation / Governance
 > > > - **Summary:** Updated root and vault `README.md`, [[Project Summary]], [[Cryptography & Identity Architecture]], and [[Important Reminders & Follow-Ups]] for M3's directional HKDF-SHA256 session keys, `512B`/`32 KiB` CSPRNG padding, and randomized-jitter `MsgTypeDummy` cover traffic.

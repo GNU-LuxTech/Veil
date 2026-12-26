@@ -83,9 +83,13 @@ Veil_App/
 ├── main.go                                 # Entrypoint, Bubble Tea TUI, Tor daemon, handshake, -v diagnostics & P2P session engine
 ├── vault.go                                # KEK-DEK envelope vault (vault.key), HKDF subkeys, encrypted identity.key & wipeBytes
 ├── framing.go                              # Padded AEAD framing (512B / 32 KiB), directional sessionConn & jitter cover traffic
+├── panic.go                                # /panic & F12 best-effort RAM wipe, Tor kill, scrollback clear & opt-in --shred
+├── canary.go                               # Local TOFU canary.sha256 pinning, --canary-verify/--canary-update & tor.exe check
 ├── crypto.go                               # Argon2id KDF, directional HKDF-SHA256 session keys & NATO SAS generation (VEIL-SAS-v1)
 ├── contacts.go                             # Encrypted local contact book, atomic writes & Ed25519 key pinning (~/.veil/contacts.json)
 ├── vault_test.go                           # Unit tests for vault.key, rewrap, identity rotation, legacy guard & passphrase UI flow
+├── panic_test.go                           # Unit tests for RAM wipe, scrollback clear & opt-in disk shred
+├── canary_test.go                          # Unit tests for TOFU canary pinning, mismatch, update, burner mode & tor.exe check
 ├── crypto_test.go                          # Unit tests for Argon2id derivation & SAS generation
 ├── contacts_test.go                        # Unit tests for encrypted contacts CRUD, tamper rejection & burner mode
 ├── protocol_test.go                        # Unit tests for filename sanitization, handshake, framing, accept-byte & -v hygiene
@@ -194,9 +198,9 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [x] Peer identity verification (SAS / Short Authentication String fingerprinting with NATO alphabet & digits) (`c73bbec`)
 - [x] Trust-on-First-Use (TOFU) key pinning & key mismatch detection warning (`c73bbec`)
 - [x] KEK-DEK envelope vault (`vault.key`) & encrypted `contacts.json` at rest *(completed `2026-12-26`, M2, `[P4.4]`)*
-- [ ] Anti cold boot attack `/panic` command RAM wipe
+- [x] Anti cold boot attack `/panic` command RAM wipe (`F12` global hotkey + opt-in `/panic --shred`; best-effort under Go GC) *(completed `2026-12-26`, M4, `[P4.6]`)*
 - [x] Directional HKDF-SHA256 session keys & traffic padding (`512B` / `32 KiB` + jitter `MsgTypeDummy` cover frames) *(completed `2026-12-26`, M3, `[P4.5]`)*
-- [ ] Canary mode (detect if binary has been tampered)
+- [x] Canary mode (detect if binary or extracted `tor.exe` has been tampered) *(completed `2026-12-26`, M4, `[P4.6]`)*
 - [ ] External security audit
 
 ### Phase 5 — Last Touches

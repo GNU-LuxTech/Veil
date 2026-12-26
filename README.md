@@ -191,6 +191,8 @@ Or skip straight past the menu with flags — handy for muscle memory or scripti
 .\veil.exe --burner-mode                  # one-time identity, nothing saved to disk
 .\veil.exe --auto-accept --listen         # auto-accept connections & files from saved contacts
 .\veil.exe --change-passphrase            # rotate master passphrase on vault.key (or use Main Menu)
+.\veil.exe --canary-verify                # verify veil.exe & tor.exe against canary.sha256
+.\veil.exe --canary-update                # re-pin canary.sha256 after verifying an upgrade
 .\veil.exe --quiet                        # skip the splash screen
 .\veil.exe -v --listen                    # verbose diagnostic mode (stderr only, crypto & Tor circuit steps)
 .\veil.exe --help                         # full flag & command reference
@@ -236,6 +238,8 @@ Address matching catches a mismatched `.onion` address automatically, but for a 
 | `/send <path>` | Send a file to the connected peer |
 | `/accept` | Accept an incoming file offer |
 | `/reject` | Reject an incoming file offer |
+| `/panic` (`F12`) | Emergency RAM wipe (best-effort), kill Tor, clear scrollback & exit (preserves encrypted `~/.veil/`) |
+| `/panic --shred` | Emergency RAM wipe **plus** overwrite & delete `~/.veil/` on disk |
 | `Esc` / `Ctrl+C` | Cleanly close the session and shut down Tor |
 
 Once you've saved someone with `/add` (or verified them with `/sas`), their nickname shows up automatically the next time they connect — no need to add them again.
@@ -251,6 +255,7 @@ Everything Veil writes to disk lives under `~/.veil/`, aside from files you expl
 | `~/.veil/vault.key` | Random 32-byte root vault key (88 bytes) | Argon2id + XChaCha20-Poly1305, behind your master passphrase — never written in `--burner-mode` |
 | `~/.veil/identity.key` | Your Ed25519 private key (104 bytes) | XChaCha20-Poly1305 (24B nonce) under `HKDF-SHA256(rootKey, "VEIL-IDENTITY-v1")` — delete to rotate `.onion` without losing contacts |
 | `~/.veil/contacts.json` | Nickname → `.onion` address map, plus pinned public keys and verification status for contacts you've confirmed via SAS | XChaCha20-Poly1305 (24B nonce) under `HKDF-SHA256(rootKey, "VEIL-CONTACTS-v1")` — encrypted at rest, mode `0600` |
+| `~/.veil/canary.sha256` | Local TOFU SHA-256 pins for `veil.exe` and embedded `tor.exe` | OS file permissions (`0600`) — halts loudly on mismatch until `--canary-update` |
 | `~/.veil/tor-listen/` | Tor daemon data, logs, and the self-extracted `tor.exe` (host role) | OS file permissions |
 | `~/.veil/tor-connect/` | Same, for the joining role | OS file permissions |
 | `~/Downloads/<filename>` | Files you accept via `/send` | OS file permissions — written the moment you `/accept` a transfer |
@@ -324,11 +329,11 @@ Veil is a work in progress, built as a hands-on way to learn Go alongside the pr
 - [x] Automated Go unit tests and GitHub Actions CI/CD + Draft Release pipeline (`SHA256SUMS`)
 - [x] Directional transcript-bound HKDF-SHA256 session keys (`VEIL-SESSION-C2S-v2` / `VEIL-SESSION-S2C-v2`)
 - [x] Traffic padding (`512B` buckets for chat/control, fixed `32 KiB` file chunks) with randomized-jitter dummy cover frames (`MsgTypeDummy`)
+- [x] `/panic` emergency RAM wipe (`F12` global hotkey + opt-in `/panic --shred` disk erasure; best-effort under Go GC)
+- [x] Canary mode (`~/.veil/canary.sha256` TOFU pinning, `--canary-verify`, `--canary-update`, and extracted `tor.exe` SHA-256 verification)
 
 **Planned:**
 
-- [ ] `--panic` — emergency command to wipe in-memory session state on a cold-boot-style threat
-- [ ] Canary mode (detect binary tampering)
 - [ ] Cross-platform builds — Linux, macOS, Android (Termux)
 - [ ] Independent security audit
 

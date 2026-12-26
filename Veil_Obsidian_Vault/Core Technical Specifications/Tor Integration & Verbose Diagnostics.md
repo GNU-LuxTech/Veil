@@ -25,6 +25,7 @@ Veil bundles Tor directly inside the executable so users need no separate Tor in
   - Dialer (`--connect` / Join): `~/.veil/tor-connect/`
   - Fallback if `os.UserHomeDir()` fails: `.veil-tor-data-listen` / `.veil-tor-data-connect`
   - Role separation prevents lock-file collisions when testing Host and Join concurrently on the same machine.
+  - **Integrity check (M4, `canary.go`):** Before every `tor.Start`, `extractTor()` runs `verifyExtractedTor()` comparing the extracted `tor.exe` SHA-256 on disk against the embedded `torBinary` hash — halting with `ErrTorTampered` if modified.
 - **Daemon launch (`startTorCmd`):** Uses `cretz/bine` `v0.2.0` (`tor.Start`) with:
   - `--quiet`
   - `--Log notice file <dataDir>/tor.log` — redirects Tor console notices away from stdout so Bubble Tea's terminal rendering stays clean (`b5525f8` pattern).

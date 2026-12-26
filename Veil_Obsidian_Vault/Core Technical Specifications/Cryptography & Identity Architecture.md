@@ -123,5 +123,6 @@ Plaintext: [ 1B msgType ] [ 2B BigEndian realLen ] [ payload (realLen bytes) ] [
 - **Resolved (`2026-12-26`, M3):** Raw `SHA-256(secret)` replaced with transcript-bound directional HKDF-SHA256 (`C2S` / `S2C`).
 - **Resolved (`2026-12-26`, M2):** Plaintext `contacts.json` replaced by KEK-DEK envelope encryption (`vault.key` → `VEIL-CONTACTS-v1`).
 - **Resolved (`2026-12-26`, M1):** `-v` session-key prefix removed and server-side `0x01`/`0x00` acceptance bytes fixed.
-- **Open (M4):** Full `/panic` emergency RAM wipe (`F12` + opt-in `--shred`) and Canary Mode (`canary.sha256` + extracted `tor.exe` SHA-256 verification).
+- **Resolved (`2026-12-26`, M4):** Implemented `/panic` (`F12` + opt-in `--shred`) best-effort RAM wipe and Canary Mode (`~/.veil/canary.sha256` + extracted `tor.exe` SHA-256 verification).
+- **Go GC caveat:** Go's runtime and immutable strings prevent guaranteeing 100% physical DRAM erasure on `/panic`; mutable key/passphrase slices are explicitly zeroed via `wipeBytes()` followed by `runtime.GC()` and `debug.FreeOSMemory()`.
 - **Honest traffic-analysis caveat:** `512B`/`32 KiB` padding + `3s`–`12s` jitter cover frames mitigate packet-size and casual burst analysis, not a global passive adversary measuring long-term session correlation.

@@ -42,8 +42,22 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 1 day · 3 entries
-> > [!abstract]- `2026-12-26` · **3 entries**
+> [!example]- **Week 4** · 1 day · 4 entries
+> > [!abstract]- `2026-12-26` · **4 entries**
+> > > [!note]- `20:36` — Completed M4: `/panic` RAM Wipe (`F12` + `--shred`) & Canary Mode (`[P4.6]`)
+> > > - **Category:** Security / Feature / Tor / TUI
+> > > - **Summary:** Added best-effort `/panic` + global `F12` emergency RAM wipe (closing Tor/session handles, zeroing mutable slices, clearing chat/contacts/UI & ANSI scrollback, opt-in `/panic --shred` disk erasure) and local TOFU Canary Mode (`~/.veil/canary.sha256`, `--canary-verify`, `--canary-update`, and extracted-vs-embedded `tor.exe` SHA-256 verification). Added `--canary-verify` smoke test to `ci.yml`.
+> > > - **Affected Files:**
+> > >   - `panic.go` & `panic_test.go` — Created `executePanic`, `wipeModelMemory`, `shredFile`, `shredVeilDir`, and unit tests.
+> > >   - `canary.go` & `canary_test.go` — Created `verifyOrPinCanary`, `checkCanaryStatus`, `verifyExtractedTor`, `ErrCanaryMismatch`, `ErrTorTampered`, and unit tests.
+> > >   - `main.go` — Wired `tea.KeyF12`, `/panic`, `/panic --shred`, `--canary-verify`, `--canary-update`, startup canary gate, and `extractTor()` integrity check; updated `/help` and `flag.Usage`.
+> > >   - `.github/workflows/ci.yml` — Added `.\veil.exe --canary-verify` smoke test.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test -v ./...` — Passed (`2.276s`, all 21 test suites green).
+> > >   - `go build -o veil.exe .` — Passed (`exit 0`); `.\veil.exe --help` & `.\veil.exe --canary-verify` (`UNPINNED`) both exited `0`.
+> > > - **Security / Disclaimer Impact:** Added local tamper detection and emergency RAM wipe (honest Go GC caveat documented). Experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Commit & push M4, verify green CI, perform live two-terminal smoke test, and prepare for external security audit (`[P4.7]`).
 > > > [!note]- `20:28` — Completed M3: Directional HKDF-SHA256 Session Keys & Padded/Jitter Cover Traffic (`[P4.5]`)
 > > > - **Category:** Crypto / Security / Feature
 > > > - **Summary:** Replaced raw `SHA-256(secret)` with transcript-bound directional HKDF-SHA256 ciphers (`VEIL-SESSION-SALT-v2`, `VEIL-SESSION-C2S-v2`, `VEIL-SESSION-S2C-v2`) preventing reflection attacks, added `framing.go` (`sessionConn` with `512B` chat/control buckets, fixed `32 KiB` file chunks, CSPRNG padding, `writeMu`, `ErrFrameTampered`, and `3s`–`12s` `MsgTypeDummy` jitter cover traffic), and added a nil-safe guard in `startReader`.
