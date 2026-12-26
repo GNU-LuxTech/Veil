@@ -35,8 +35,17 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 5 entries
-> > [!abstract]- `2026-12-26` · **2 entries**
+> [!example]- **Week 4** · 2 days · 6 entries
+> > [!abstract]- `2026-12-26` · **3 entries**
+> > > [!note]- `02:01` — Amended Rule 8 (Bullet-Body Commit Template) & Added Rule 10 (Interactive Visual Explanations)
+> > > - **Category:** Governance
+> > > - **Summary:** Amended Rule 8 in [[AGY - Instructions]] to `v3` requiring concise bullet-point bodies and a canonical Conventional Commit template (with scope-splitting guidance), added Rule 10 covering on-demand and proactive `generative_ui` HTML/SVG artifacts scoped strictly to `GNU-LuxTech/Veil`, updated rule-range labels in [[Project Summary]], and incremented log counters.
+> > > - **Affected Notes / Files:**
+> > >   - `AGY Governance & Engineering Log/AGY - Instructions.md` — Amended Rule 8 (`v3` → `v2` → `v1` Version History callout, bullet-body commit template) and added Rule 10 (Interactive Visual Explanations).
+> > >   - `Master Hubs & Overview/Project Summary.md` — Updated `AGY - Instructions.md` references from `Rules 1–9` to `Rules 1–10`.
+> > >   - `AGY Governance & Engineering Log/AGY - Memory.md` — Logged this governance update and incremented Week 4 (`2 days · 6 entries`) and `2026-12-26` (`3 entries`) counters.
+> > > - **Verification:** Confirmed verbatim `v2` & `v1` text preserved in Rule 8, zero unrelated project names in `Veil_Obsidian_Vault/`, accurate Week/Day counters, and zero mutating Git commands run.
+> > > - **Follow-Ups:** Review/commit the proposed `docs(governance)` bullet-body commit message when ready.
 > > > [!note]- `01:51` — Amended Rule 8 to Propose Commit Messages Automatically and On Demand
 > > > - **Category:** Governance
 > > > - **Summary:** Updated Rule 8 in [[AGY - Instructions]] so commit message proposals are emitted both automatically after any turn/session that modifies repository files and on demand, while preserving explicit Git consent, diff-based Conventional Commits, and `#<number>` autolink hygiene. Appended the required `v2` → `v1` cascading Version History callout.

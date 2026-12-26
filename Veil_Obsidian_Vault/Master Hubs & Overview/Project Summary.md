@@ -104,7 +104,7 @@ Veil_App/
     │       ├── v1.0.0-alpha.3.md
     │       └── Unreleased (Post v1.0.0-alpha.3).md
     └── AGY Governance & Engineering Log/
-        ├── AGY - Instructions.md           # Rules 1–9 scoped strictly to GNU-LuxTech/Veil
+        ├── AGY - Instructions.md           # Rules 1–10 scoped strictly to GNU-LuxTech/Veil
         └── AGY - Memory.md                 # 5-tier vault & governance work log
 ```
 
@@ -223,7 +223,7 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [[Unreleased (Post v1.0.0-alpha.3)]] — Draft changelog accumulating changes after `v1.0.0-alpha.3`.
 
 ### `AGY Governance & Engineering Log/`
-- [[AGY - Instructions]] — Active Rules 1–9, note template, and dual-log routing specification.
+- [[AGY - Instructions]] — Active Rules 1–10, note template, and dual-log routing specification.
 - [[AGY - Memory]] — Reverse-chronological log of vault, governance, and documentation work.
 
 ---

@@ -173,9 +173,19 @@ Update week and day entry counters accurately and avoid duplicating entries acro
 ### 8. Git Operations Consent, Diff-Based Commit Messages & Autolink Hygiene
 *Active · `added -> 2026-12-24 02:28 by Mattia`*
 
-Never run mutating Git commands (`git add`, `git rm`, `git mv`, `git commit`, `git push`, `git reset`, `git checkout`, `git rebase`, etc.) without explicit user consent. Propose commit messages **both automatically** at the end of any turn or session that modifies repository files **and on demand** whenever explicitly requested by the user. Derive every proposed or created commit message strictly from the actual staged/working diff using Conventional Commits (e.g., `docs(vault): ...`, `feat(crypto): ...`, `fix(tui): ...`, `chore(git): ...`). Reserve `#<number>` autolinks strictly for real GitHub Issues or Pull Requests in `GNU-LuxTech/Veil`.
+Never run mutating Git commands (`git add`, `git rm`, `git mv`, `git commit`, `git push`, `git reset`, `git checkout`, `git rebase`, etc.) without explicit user consent. Propose commit messages **both automatically** at the end of any turn or session that modifies repository files **and on demand** whenever explicitly requested by the user. Derive every proposed or created commit message strictly from the actual staged/working diff using Conventional Commits with a **concise bullet-point body**, splitting unrelated scopes into separate commits when appropriate. Reserve `#<number>` autolinks strictly for real GitHub Issues or Pull Requests in `GNU-LuxTech/Veil`.
+
+#### Commit Message Template
+```text
+<type>(<scope>): <imperative summary>
+
+- <Concrete change derived from diff>
+- <Concrete change derived from diff>
+```
 
 > [!note]- Version History
+> - **`v3`** — `2026-12-26 02:01` by `Mattia` (`updated -> 2026-12-26 02:01`): Required concise bullet-point bodies and added the canonical Conventional Commit template (with scope-splitting guidance).
+>   - *Previous (`v2`):* Never run mutating Git commands (`git add`, `git rm`, `git mv`, `git commit`, `git push`, `git reset`, `git checkout`, `git rebase`, etc.) without explicit user consent. Propose commit messages **both automatically** at the end of any turn or session that modifies repository files **and on demand** whenever explicitly requested by the user. Derive every proposed or created commit message strictly from the actual staged/working diff using Conventional Commits (e.g., `docs(vault): ...`, `feat(crypto): ...`, `fix(tui): ...`, `chore(git): ...`). Reserve `#<number>` autolinks strictly for real GitHub Issues or Pull Requests in `GNU-LuxTech/Veil`.
 > - **`v2`** — `2026-12-26 01:51` by `Mattia` (`updated -> 2026-12-26 01:51`): Expanded commit message proposals to run both automatically after file-modifying sessions and on demand.
 >   - *Previous (`v1`):* Never run mutating Git commands (`git add`, `git rm`, `git mv`, `git commit`, `git push`, `git reset`, `git checkout`, `git rebase`, etc.) without explicit user consent. When asked to propose or create commits, derive messages strictly from the actual staged/working diff using Conventional Commits (e.g., `docs(vault): ...`, `feat(crypto): ...`, `fix(tui): ...`). Reserve `#<number>` autolinks strictly for real GitHub Issues or Pull Requests in `GNU-LuxTech/Veil`.
 > - **`v1`** — `2026-12-24 02:28` by `Mattia`: Initial rule creation.
@@ -188,5 +198,20 @@ Never run mutating Git commands (`git add`, `git rm`, `git mv`, `git commit`, `g
 1. **Go verification before completion:** Run `go vet ./...`, `go build ./...`, and `go test ./...` before completing any Go code changes in `Veil_App/`.
 2. **Secrets & disclaimer hygiene:** Never commit private identity keys (`~/.veil/identity.key`), passphrases, `.veil-tor-data*`, or real contact lists (`~/.veil/contacts.json`). Whenever cryptography, handshake, key pinning, SAS, or Tor behavior changes, keep the experimental/unaudited security disclaimer accurate across documentation.
 3. **Obsidian & trash isolation:** Keep `Veil_Obsidian_Vault/.obsidian/` and `**/.trash/` ignored in `.gitignore` and out of Git commits.
+
+---
+
+### 10. Interactive Visual Explanations (Generative UI Artifacts)
+*Active · `added -> 2026-12-26 02:01 by Mattia`*
+
+Use self-contained interactive HTML/SVG artifacts (via the `generative_ui` workflow) whenever visual intuition beats plain prose:
+
+1. **On-Demand & Proactive Trigger:** Generate an interactive HTML visual explanation whenever the user explicitly asks to see or visualize a concept (e.g., "visualize this", "show me visually", "generate something to see...") and proactively whenever explaining multi-step or spatial concepts (such as Tor v3 circuits and onion routing, X25519/Ed25519 handshakes, SAS/TOFU verification states, Bubble Tea state transitions, encrypted wire framing, or Git branching/merges).
+2. **Artifact-Only Storage & Placement:** Always write new `.html` visuals inside the conversation's artifact directory (`<appDataDir>/brain/<conversation-id>/`) — **never** inside the Git repository or `Veil_Obsidian_Vault/` unless the user explicitly asks to persist them. Embed compact single-purpose visuals (`≤ 450px` tall) inline in chat via `<agent-embed>`, and present larger diagrams or multi-view dashboards as standalone side-pane artifacts.
+3. **Interactive, Real-Context & Theme-Aware Design Bar:**
+   - Default to interactive controls (step buttons, before/after toggles, or sliders) rather than static diagrams when comparing states or progressions.
+   - Ground examples in real Veil entities (actual commits, Go functions/states in `main.go`/`crypto.go`/`contacts.go`, Tor circuits, handshake payloads, or CLI flags) rather than generic abstract placeholders.
+   - Style strictly with injected semantic CSS theme variables so visuals remain legible in both light and dark themes, and follow every inline visual with a concise 2–3 sentence plain-English takeaway in chat.
+4. **Design Standard & Optional Reference Template:** Match the layout density, interactivity, SVG clarity, and semantic CSS variable conventions defined in the `generative_ui` skill; if a Veil reference template is persisted later under `Veil_Obsidian_Vault/AGY Governance & Engineering Log/Examples/`, treat it strictly as AGY's reusable reference template rather than a standalone browser page.
 
 ---
