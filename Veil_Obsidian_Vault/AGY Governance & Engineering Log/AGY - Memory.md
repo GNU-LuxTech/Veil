@@ -35,7 +35,19 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 3 days · 13 entries
+> [!example]- **Week 4** · 4 days · 14 entries
+> > [!abstract]- `2026-12-28` · **1 entry**
+> > > [!note]- `00:32` — Removed Archived `Unreleased (Post v1.0.0-alpha.3).md` & Created `Draft v1.0.0-alpha.5.md` (Website + GitHub Release Copy)
+> > > - **Category:** Release Engineering / Documentation / Vault Structure
+> > > - **Summary:** Removed the obsolete archived `Unreleased (Post v1.0.0-alpha.3).md` draft, replaced the post-`alpha.4` staging note with [[Draft v1.0.0-alpha.5]] containing ready-to-paste `Veil_Website` changelog markdown (`content/changelog/v1.0.0-alpha.5.md`), GitHub Release `--stub` copy, and the `#26`–`#35` commit inventory, updated [[Project Summary]] (Rule 6), and scrubbed all retired `Unreleased` WikiLinks across `Releases/` and historical log entries so zero broken WikiLinks remain.
+> > > - **Affected Notes / Files:**
+> > >   - `Active Development/Releases/Draft v1.0.0-alpha.5.md` — Created release draft (`authors: [Mattia]`, `status: draft`) with full Website + GitHub copy for `#26`–`#35`.
+> > >   - `Active Development/Releases/Unreleased (Post v1.0.0-alpha.3).md` — Removed obsolete archived pre-`alpha.4` draft on disk.
+> > >   - `Master Hubs & Overview/Project Summary.md` — Removed retired `Unreleased` entries and registered [[Draft v1.0.0-alpha.5]] in Section 2 & Section 5.
+> > >   - `Active Development/Releases/v1.0.0-alpha.md`, `v1.0.0-alpha.3.md`, `v1.0.0-alpha.4.md` — Updated footer WikiLinks to point to [[v1.0.0-alpha.4]] and [[Draft v1.0.0-alpha.5]] (original frontmatter preserved).
+> > >   - `AGY Governance & Engineering Log/AGY - Memory.md` — Logged this update under `2026-12-28` (`Week 4 · 4 days · 14 entries`) and converted retired historical `Unreleased (Post v1.0.0-alpha.3)` WikiLinks to inline code spans.
+> > > - **Verification:** Verified zero broken `[[WikiLinks]]` across the entire vault, Rule 1 frontmatter (`authors: [Mattia]`), Rule 6 registration, accurate Week 4/Day counters, and zero mutating Git commands run.
+> > > - **Follow-Ups:** Review/edit `Draft v1.0.0-alpha.5.md` copy, push pending `#32`–`#35` + vault commits when ready, and fill in `SHA256SUMS` + `<ASSET_SIZE_MB>` when cutting `v1.0.0-Alpha.5`.
 > > [!abstract]- `2026-12-27` · **2 entries**
 > > > [!note]- `18:32` — Added Rule 11 (GitHub Issue & Veil Roadmap Tracking) & Opened Issue `#31`
 > > > - **Category:** Governance / Project Tracking
@@ -61,7 +73,7 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 > > [!abstract]- `2026-12-26` · **8 entries**
 > > > [!note]- `21:40` — Prepared `v1.0.0-Alpha.4` Release, `Veil_Website` Changelog & Vault Promotion
 > > > - **Category:** Release Engineering / Documentation / Governance
-> > > - **Summary:** Tagged `v1.0.0-Alpha.4` on `a5ebd21`, waited for green `release.yml` Draft Release build (`52005261277`, `18.9 MB`, SHA-256 verified), authored `Veil_Website` changelog + 5-step interactive widget (`alpha4-hardening-pipeline`), bumped homepage references, promoted [[v1.0.0-alpha.4]] in the vault, and archived [[Unreleased (Post v1.0.0-alpha.3)]].
+> > > - **Summary:** Tagged `v1.0.0-Alpha.4` on `a5ebd21`, waited for green `release.yml` Draft Release build (`52005261277`, `18.9 MB`, SHA-256 verified), authored `Veil_Website` changelog + 5-step interactive widget (`alpha4-hardening-pipeline`), bumped homepage references, promoted [[v1.0.0-alpha.4]] in the vault, and archived `Unreleased (Post v1.0.0-alpha.3).md`.
 > > > - **Affected Notes / Files:**
 > > >   - `Active Development/Releases/v1.0.0-alpha.4.md` — Created release note with verified `SHA256SUMS` hash and canonical website link.
 > > >   - `Active Development/Releases/Unreleased (Post v1.0.0-alpha.3).md` — Marked `status: archived` with pointer to [[v1.0.0-alpha.4]].
@@ -141,7 +153,7 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 > > >   - `README.md` & `Master Hubs & Overview/README.md` — Reconciled `-v` verbose mode from Planned to Implemented (live runtime test pending) and updated vault WikiLinks.
 > > >   - `Master Hubs & Overview/Important Reminders & Follow-Ups.md` — Added source-audit items (`-v` session-key prefix & `GetInfo` gating, missing `0x01` accept byte paths, `filepath.Base` download sanitization, `go vet` `fmt.Println` newlines, HKDF-SHA256 migration).
 > > >   - `AGY Governance & Engineering Log/AGY - Instructions.md` — Updated Section 1 note template WikiLinks (`[[App Overview]]`, `[[VEIL_PROJECT]]` → `[[README]]`, `[[AGY - Instructions]]`).
-> > >   - `Active Development/Releases/v1.0.0-alpha*.md` — Updated footer WikiLinks from `[[VEIL_PROJECT]]` to `[[Project Summary]]` and cross-linked `[[Unreleased (Post v1.0.0-alpha.3)]]`.
+> > >   - `Active Development/Releases/v1.0.0-alpha*.md` — Updated footer WikiLinks from `[[VEIL_PROJECT]]` to `[[Project Summary]]` and cross-linked `Unreleased (Post v1.0.0-alpha.3).md`.
 > > >   - Deleted `Veil_App/VEIL_PROJECT.md`, `Core Technical Specifications/VEIL_PROJECT.md`, and `Core Technical Specifications/App Overview.md` on disk (plain filesystem removal; no mutating Git commands run).
 > > > - **Verification:** Verified 16 vault notes exist across the 4 folders, 0 broken `[[WikiLinks]]`, exact 5-tier Week/Day counters in both logs, Rule 1 metadata (`authors: [Mattia]`, zero `AGY` authors, original frontmatter preserved on pre-existing notes), `LICENSE.md` & `TRADEMARK.md` untouched, and zero mutating Git commands executed. Also ran read-only `go vet ./...` / `go test ./...` baseline (flagged 3 redundant `\n` in `main.go:flag.Usage`).
 > > > - **Follow-Ups:** Review/commit working-tree changes when ready, fix `main.go` `flag.Usage` vet errors + `-v` live test + pre-audit items in [[Important Reminders & Follow-Ups]].
