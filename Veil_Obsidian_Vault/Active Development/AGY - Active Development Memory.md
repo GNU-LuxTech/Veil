@@ -42,8 +42,22 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 13 entries
-> > [!abstract]- `2026-12-27` · **8 entries**
+> [!example]- **Week 4** · 2 days · 14 entries
+> > [!abstract]- `2026-12-27` · **9 entries**
+> > > [!note]- `19:53` — Implemented `#34`: `/nuke` Self-Destruct (Replacing `/panic --shred`) with Concurrent Binary-Matrix Skull Animation, Live Destruction Feed & Terminal Close
+> > > - **Category:** Feature / Security / TUI
+> > > - **Summary:** Kept `F12` and `/panic` as instant, silent RAM/clipboard/Tor wipes while replacing `/panic --shred` with immediate `/nuke`. Vendored Mattia's zero-dependency TrueColor binary-matrix pirate skull into `internal/skull/`, added `vault.ShredVeilDirWithProgress(onEvent)` for real step telemetry, and wired `/nuke` to wipe RAM/clipboard/Tor synchronously inside `Update()`, exit Bubble Tea AltScreen cleanly, run real background `~/.veil/` shredding concurrently beneath the centered glitching skull with a live `[✓]` cascade (blocking laugh/exit on `<-shredDone` even under `Ctrl+C`), laugh `AHAHA!` on completion, auto-clear screen & scrollback, and perform best-effort parent shell close (strict interactive shell allowlist exiting code `0` so Windows Terminal closes tabs cleanly without touching `explorer.exe`/IDEs).
+> > > - **Affected Files:**
+> > >   - `internal/skull/{art,options,animator,terminal_windows,terminal_other,skull_test}.go` — Vendored zero-dep TrueColor `52×21` binary-matrix skull with centered adaptive-height rendering, paced real-event `[✓]` cascade, `WaitDone` safety barrier, auto-clear scrollback, safe `CloseParentTerminal()` + allowlist, and unit tests.
+> > >   - `internal/vault/{shred,proc_windows,proc_other,vault_test}.go` — Added `ShredVeilDirWithProgress(onEvent func(string))` with `~/.veil/`-scoped Veil `tor.exe` termination (`terminateVeilTorProcesses`, never matching external Tor installations) and honest locked-file warning status reporting (`[!] ...`), plus `TestIsVeilManagedTorPathScope`.
+> > >   - `internal/tui/{model,panic,chat,update,panic_test,verbose_test}.go`, `cmd/veil/main.go` — Split silent `executePanic(m)` from post-TUI `prepareNukeSync(m)` + `runNukeSequence(preSteps)`, replaced `/panic --shred` with immediate `/nuke`, updated `/help` & `--help`, and added full `/nuke` end-to-end unit test (`TestNukeCommandWipesShredsAnimatesAndClosesTerminal`).
+> > >   - `README.md`, `Veil_Obsidian_Vault/**` — Synced `/nuke` & `internal/skull/` across root/vault README, [[Project Summary]], and [[TUI Architecture & Engineering Decisions]].
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test -v ./...` — Passed across all 9 internal packages including new `internal/skull` and updated `panic_test.go`.
+> > >   - `go build -o veil.exe ./cmd/veil`, Linux `amd64` cross-compile, and `.\veil.exe --help` — All passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Preserves instant silent OPSEC exit on `F12`/`/panic`, enforces synchronous RAM/Tor/clipboard wipe + mandatory `<-shredDone` barrier before exit on `/nuke`, and restricts parent process termination strictly to recognized interactive shells; experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Live-test `/nuke` (remember to back up `~/.veil/` first if you want to keep your test identity!), then commit/push when ready (`Closes #34`).
 > > > [!note]- `19:27` — Implemented `#33`: Local `/clear [diag | all]` In-Chat Command & Active File Transfer Bounds Safety
 > > > - **Category:** Feature / TUI / Diagnostics
 > > > - **Summary:** Added local-only `/clear` (scrubs `m.messages`, resets `chatAutoTail` & viewport scroll to empty), `/clear diag` (scrubs `internal/diag` log buffer & circuit dedup state via `ClearLogs()` while keeping verbose state, drawer visibility, and cover-traffic counters intact), and `/clear all` (clears both panes cleanly), plus `Usage: /clear [diag | all]` validation. Re-anchored any active file transfer progress bar at index `0` when clearing chat and added bounds guards at upload/download completion sites so mid-transfer `/clear` can never panic.

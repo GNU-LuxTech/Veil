@@ -248,8 +248,8 @@ Address matching catches a mismatched `.onion` address automatically, but for a 
 | `/send <path>` | Send a file to the connected peer |
 | `/accept` | Accept an incoming file offer |
 | `/reject` | Reject an incoming file offer |
-| `/panic` (`F12`) | Emergency RAM wipe (best-effort), clear clipboard & unpinned `Win+V` history (Windows), kill Tor, clear scrollback & exit (preserves encrypted `~/.veil/`) |
-| `/panic --shred` | Emergency wipe **plus** shred vault/contacts/canary/Tor logs & state and delete `~/.veil/` (keep `veil.exe` outside `~/.veil/` so the folder itself can be removed on Windows) |
+| `/panic` (`F12`) | Silent emergency RAM wipe (best-effort), clear clipboard & unpinned `Win+V` history (Windows), kill Tor, clear scrollback & exit immediately (preserves encrypted `~/.veil/`) |
+| `/nuke` | Immediate nuclear self-destruct (no confirmation): wipes RAM/clipboard & kills Tor, shreds vault/contacts/canary/Tor logs & deletes `~/.veil/` concurrently with the binary-matrix skull animation & live destruction status feed, auto-clears scrollback & closes the terminal (keep `veil.exe` outside `~/.veil/` so the folder itself can be removed on Windows) |
 | `Tab` / `Shift+Tab` | Cycle focus across framed boxes (`Input → Chat → Diagnostics`; `Esc` returns to `Input`, `Up`/`Down`/`PgUp`/`PgDn`/`End` scroll focused box) |
 | `Esc` / `Ctrl+C` | Return to `Input` when a scroll pane is focused; `Ctrl+C` cleanly closes the session and shuts down Tor |
 
@@ -341,7 +341,7 @@ Veil is a work in progress, built as a hands-on way to learn Go alongside the pr
 - [x] Automated Go unit tests and GitHub Actions CI/CD + Draft Release pipeline (`SHA256SUMS`)
 - [x] Directional transcript-bound HKDF-SHA256 session keys (`VEIL-SESSION-C2S-v2` / `VEIL-SESSION-S2C-v2`)
 - [x] Traffic padding (`512B` buckets for chat/control, fixed `32 KiB` file chunks) with randomized-jitter dummy cover frames (`MsgTypeDummy`)
-- [x] `/panic` emergency RAM wipe (`F12` global hotkey, Windows clipboard + unpinned `Win+V` history wipe, full `~/.veil/` + Tor session artifact `/panic --shred`; best-effort under Go GC)
+- [x] `/panic` silent emergency RAM wipe (`F12` global hotkey, Windows clipboard + unpinned `Win+V` history wipe; best-effort under Go GC) and `/nuke` immediate `~/.veil/` + Tor artifact shredding with concurrent binary-matrix skull animation, live destruction feed, scrollback wipe & best-effort terminal close
 - [x] Safe in-app `.onion` copy (`c` on host wait screen, `/copy`, `/copy peer` with Windows anti-history & anti-cloud clipboard flags)
 - [x] Canary mode (`~/.veil/canary.sha256` TOFU pinning, `--canary-verify`, `--canary-update`, and extracted `tor.exe` SHA-256 verification)
 

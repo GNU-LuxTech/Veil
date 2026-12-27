@@ -102,8 +102,8 @@ Implemented in `c6e539c` (`2026-08-14`), reusing the active encrypted AEAD strea
 | `/send <path>` | Implemented | Sends encrypted file offer to peer |
 | `/accept` | Implemented | Accepts pending incoming file offer |
 | `/reject` | Implemented | Rejects pending incoming file offer |
-| `/panic` (`F12`) | Implemented | Best-effort RAM wipe, empties active clipboard + unpinned `Win+V` history (Windows), kills Tor, clears scrollback & exits |
-| `/panic --shred` | Implemented | Same as `/panic` plus shreds vault/contacts/canary/Tor session artifacts and deletes `~/.veil/` (skips self-delete if `veil.exe` lives inside `~/.veil/`) |
+| `/panic` (`F12`) | Implemented | Silent best-effort RAM wipe, empties active clipboard + unpinned `Win+V` history (Windows), kills Tor, clears scrollback & exits immediately (preserves `~/.veil/`) |
+| `/nuke` | Implemented | Replaces `/panic --shred` (`#34`, triggers immediately): wipes RAM/clipboard & kills Tor synchronously, exits AltScreen, shreds `~/.veil/` in the background via `ShredVeilDirWithProgress` while playing the centered `internal/skull` binary-matrix skull & live `[✓]` destruction feed, laughs once shredding finishes, auto-clears scrollback, closes parent interactive shell (best-effort) & exits |
 | `/clip`, `/whoami`, `/whois`, `/disconnect` | Early spec only | Listed in original July 2026 `VEIL_PROJECT.md` design draft; not implemented (`Esc`/`Ctrl+C` cleanly disconnects & closes Tor) |
 
 - **`peerDisplayName()` fallback (Aug 6 fix):** Returns `m.peerNick` when known, otherwise `"PEER"`, preventing blank or broken sender labels prior to saving a contact.

@@ -92,9 +92,10 @@ Veil_App/
 │   ├── crypto/                             # Argon2id KDF, directional HKDF-SHA256 session keys, NATO SAS (VEIL-SAS-v1), WipeBytes + tests
 │   ├── diag/                               # Thread-safe RAM-only 500-line diagnostics hub, color-coded levels & stderr mirror + tests
 │   ├── protocol/                           # Padded AEAD framing (512B / 32 KiB), jitter cover traffic, X25519+Ed25519 handshake, download sanitization + tests
+│   ├── skull/                              # Zero-dep TrueColor binary-matrix /nuke skull animation, live status feed & parent shell close + tests
 │   ├── tor/                                # //go:embed tor.exe, extraction/SHA-256 verification, panic stop & compact circuit parser + tests
-│   ├── tui/                                # Bubble Tea 11-state app (styles, model, update, chat, layout, view, commands, panic) + layout/verbose/panic/session tests
-│   └── vault/                              # ~/.veil/ config dir, atomic writes, vault.key envelope, identity.key, contacts.json, ShredVeilDir + tests
+│   ├── tui/                                # Bubble Tea 13-state app (styles, model, update, chat, layout, view, commands, legal, support, panic) + full TUI tests
+│   └── vault/                              # ~/.veil/ config dir, atomic writes, vault.key envelope, identity.key, contacts.json, ShredVeilDirWithProgress + tests
 └── Veil_Obsidian_Vault/
     ├── Master Hubs & Overview/
     │   ├── Project Summary.md              # This canonical hub, roadmap & Rule 6 registry
@@ -128,11 +129,11 @@ Veil_App/
 ### Component Breakdown
 
 - **`cmd/veil`** — Thin CLI entrypoint (`main.go`) plus Windows icon resources (`rsrc_windows_*.syso`): parses flags (`--listen`, `--connect`, `--burner-mode`, `--auto-accept`, `--quiet`, `--change-passphrase`, `--canary-verify`, `--canary-update`, `-v`, `--help`), runs the Canary verification gate, initializes `-v` diagnostics, and launches `tui.Run()`.
-- **`internal/tui`** — Modular 11-state Bubble Tea TUI (`styles.go`, `model.go`, `update.go`, `chat.go`, `layout.go`, `view.go`, `commands.go`, `panic.go`): framed 3-box session layout, 3-pane `Tab` focus cycle, interactive SAS modal, slash commands (`/help`, `/sas`, `/verify`, `/verbose on|off`, `/circuit [all]`, `/copy`, `/copy peer`, `/add`, `/remove`, `/send`, `/accept`, `/reject`, `/panic`), async Tor/file-transfer workers, and emergency RAM/clipboard wipe (`F12`). See [[TUI Architecture & Engineering Decisions]].
+- **`internal/tui`** — Modular 13-state Bubble Tea TUI (`styles.go`, `model.go`, `update.go`, `chat.go`, `layout.go`, `view.go`, `commands.go`, `legal.go`, `support.go`, `panic.go`): interactive standby splash, centered pre-session cards, framed 3-box session layout, 3-pane `Tab` focus cycle, interactive SAS modal, slash commands (`/help`, `/clear [diag|all]`, `/license`, `/support`, `/sas`, `/verify`, `/verbose on|off`, `/circuit [all]`, `/copy`, `/copy peer`, `/add`, `/remove`, `/send`, `/accept`, `/reject`, `/panic`, `/nuke`), async Tor/file-transfer workers, and emergency RAM/clipboard wipe (`F12`). See [[TUI Architecture & Engineering Decisions]].
 - **`internal/crypto`** — Pure cryptographic primitives: Argon2id (`t=3`, `m=64 MiB`, `p=4`, `32B`), directional HKDF-SHA256 session AEAD derivation (`VEIL-SESSION-SALT-v2`), domain-separated (`VEIL-SAS-v1`) 4-token NATO-phonetic SAS codes & 8-byte hex fingerprints, and `WipeBytes()`.
 - **`internal/protocol`** — Signed ephemeral X25519 + Ed25519 handshake (`PerformHandshake`), padded XChaCha20-Poly1305 framing (`512B` chat buckets / `32 KiB` file chunks), randomized-jitter cover traffic (`SessionConn`), and `SanitizeDownloadName()`.
-- **`internal/vault`** — `~/.veil/` storage & atomic writes, KEK-DEK envelope `vault.key` (88B), HKDF-SHA256 subkeys (`VEIL-IDENTITY-v1`, `VEIL-CONTACTS-v1`), encrypted `identity.key` (104B) and `contacts.json` (disabled on disk in `--burner-mode`), 1-file passphrase rewrap, and `ShredVeilDir()` for `/panic --shred`. See [[SAS Verification & TOFU Key Pinning]].
-- **`internal/tor` & `internal/canary` & `internal/diag` & `internal/clipboard`** — Embedded `tor.exe` (`//go:embed`) + SHA-256 verification + compact circuit parser (`internal/tor`); local TOFU binary integrity pinning (`internal/canary`); RAM-only 500-line color-coded diagnostics hub (`internal/diag`); pure-Go Win32/WinRT clipboard privacy copy & `Win+V` history clearing (`internal/clipboard`). See [[Tor Integration & Verbose Diagnostics]].
+- **`internal/vault`** — `~/.veil/` storage & atomic writes, KEK-DEK envelope `vault.key` (88B), HKDF-SHA256 subkeys (`VEIL-IDENTITY-v1`, `VEIL-CONTACTS-v1`), encrypted `identity.key` (104B) and `contacts.json` (disabled on disk in `--burner-mode`), 1-file passphrase rewrap, and `ShredVeilDirWithProgress()` for `/nuke`. See [[SAS Verification & TOFU Key Pinning]].
+- **`internal/tor` & `internal/canary` & `internal/diag` & `internal/clipboard` & `internal/skull`** — Embedded `tor.exe` (`//go:embed`) + SHA-256 verification + compact circuit parser (`internal/tor`); local TOFU binary integrity pinning (`internal/canary`); RAM-only 500-line color-coded diagnostics hub (`internal/diag`); pure-Go Win32/WinRT clipboard privacy copy & `Win+V` history clearing (`internal/clipboard`); zero-dep TrueColor binary-matrix `/nuke` skull animation, real-event status cascade & safe parent shell close (`internal/skull`). See [[Tor Integration & Verbose Diagnostics]].
 
 ### Connection Workflow
 
