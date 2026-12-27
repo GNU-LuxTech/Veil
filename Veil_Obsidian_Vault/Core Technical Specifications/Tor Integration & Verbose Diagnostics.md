@@ -47,8 +47,8 @@ During the `2026-09-21` design discussion, the original idea was a `tracert`-sty
 
 **The Tor Control Protocol solution:** Your own Tor client necessarily knows the full circuit it constructed (it performs the layered encryption). `bine` exposes `t.Control` (`*control.Conn`), whose `GetInfo(keys ...string)` method queries Tor directly:
 
-- `GetInfo("address")` — your apparent IP address as seen by the Tor network.
-- `GetInfo("circuit-status")` — multi-line circuit table; `startTorCmd` parses lines containing `BUILT` and extracts comma-separated hops (`$FINGERPRINT~nickname`), stripping leading `$` and labeling hops `Guard (entry)`, `Middle`, and `Exit/rend`.
+- `GetInfo("circuit-status")` — multi-line circuit table; `internal/tor/circuits.go` parses lines containing `BUILT` and extracts comma-separated hops (`$FINGERPRINT~nickname`), formatting compact `Nickname (8-char FP)` labels alongside `PURPOSE` tags.
+- **No `GetInfo("address")` (`#35`, `2026-12-28`):** Veil intentionally omits `GetInfo("address")` (`apparent IP`) so `/circuit`, `/circuit all`, and `-v` snapshots can never accidentally expose a user's public or LAN IP address in screenshots, recordings, or screen-shares.
 
 ### Privacy-by-Construction Guarantee
 
@@ -75,7 +75,7 @@ During the `2026-09-21` design discussion, the original idea was a `tracert`-sty
 | Function | What `-v` Emits |
 | :--- | :--- |
 | `main()` | `verbose mode enabled — RAM-only split diagnostics drawer (Ctrl+L hides, Tab scrolls)` |
-| `logTorCircuitInfo()` / `startTorCmd()` | Daemon start/ready, extracted `tor.exe` SHA-256 verification, `GetInfo("address")`, `BUILT` circuit hop labels (`Guard (entry)`, `Middle`, `Exit/rend`), peer-circuit privacy note (also triggered asynchronously on mid-session `Ctrl+L` / `/verbose` toggle-on) |
+| `LogCircuitInfo()` / `startTorCmd()` | Daemon start/ready, extracted `tor.exe` SHA-256 verification, compact `BUILT` circuit hops (`#ID [PURPOSE] Guard → Middle → Rend`, no `apparent IP`), peer-circuit privacy note (also triggered asynchronously on `/verbose on` and `/circuit [all]`) |
 | `createOnionCmd()` | v3 onion creation start, live `<id>.onion` confirmation, waiting on port `7777` |
 | `dialPeerCmd()` | Dial target over Tor SOCKS, TCP stream established, waiting for peer accept signal, session active |
 | `performHandshake()` | 8-step trace: X25519 keygen → Ed25519 sign → 128B exchange → sig verify (`VALID`) → ECDH derived (hidden) → directional HKDF-SHA256 ciphers (hidden) → XChaCha20-Poly1305 init (nonce `24` bytes, padded framing) → SAS code, fingerprint, peer `.onion`, complete |
@@ -95,5 +95,5 @@ During the `2026-09-21` design discussion, the original idea was a `tracert`-sty
 ## 6. Audit Observations (Status)
 
 1. **Resolved (`2026-12-26`, M1) — Session key prefix removed from `-v` (`main.go:performHandshake`):** `-v` now emits `session key derived via SHA-256(ECDH secret) (key material not shown)` instead of printing 8 bytes of the live session key. Verified by `TestVerboseModeDoesNotLeakSessionKey`.
-2. **Resolved (`2026-12-26`, M1) — `GetInfo` gated behind `verboseMode`:** `startTorCmd` now guards `t.Control.GetInfo("address")` and `GetInfo("circuit-status")` with `if verboseMode && t.Control != nil`.
+2. **Resolved (`2026-12-26`, M1; hardened `2026-12-28`, `#35`) — `GetInfo` scoped strictly to `circuit-status`:** `QueryCircuitLines` queries only `GetInfo("circuit-status")` (removing `GetInfo("address")` completely so `/circuit` / `-v` can never leak an apparent IP during screenshots or demos; verified by `TestQueryCircuitLinesOmitsApparentIP`).
 3. **Tor binary maintenance:** Track [Tor Project Expert Bundle](https://www.torproject.org/download/tor/) advisories and verify Tor Project GPG signatures before replacing `tor.exe` (see [[Important Reminders & Follow-Ups]]).

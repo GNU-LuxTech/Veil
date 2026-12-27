@@ -42,7 +42,21 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 14 entries
+> [!example]- **Week 4** · 3 days · 15 entries
+> > [!abstract]- `2026-12-28` · **1 entry**
+> > > [!note]- `00:21` — Implemented `#35`: Omitted Tor `GetInfo("address")` Apparent IP from `/circuit` & `-v` Snapshots
+> > > - **Category:** Security / Tor / Diagnostics
+> > > - **Summary:** Removed the Tor control-port `GetInfo("address")` (`apparent IP (as seen by Tor network)`) query from `QueryCircuitLines()` so `/circuit`, `/circuit all`, and `-v` snapshots can never accidentally expose a user's public or LAN IP address in screenshots, recordings, or demos while keeping full circuit hop diagnostics intact. Added a minimal `controlInfoGetter` seam and unit test verifying `"address"` is never queried or printed.
+> > > - **Affected Files:**
+> > >   - `internal/tor/circuits.go` — Removed `GetInfo("address")` query from `QueryCircuitLines()` and added `controlInfoGetter` / `queryCircuitLinesFrom()`.
+> > >   - `internal/tor/tor_test.go` — Added `TestQueryCircuitLinesOmitsApparentIP` verifying neither `/circuit` nor `/circuit all` requests `"address"` or prints `"apparent IP"`.
+> > >   - `Veil_Obsidian_Vault/Core Technical Specifications/Tor Integration & Verbose Diagnostics.md` — Synced Sections 2, 4, and 6 to reflect removal of `GetInfo("address")`.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test ./...` — Passed across all 9 internal packages including `TestQueryCircuitLinesOmitsApparentIP`.
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux `amd64` cross-compile — Both passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Eliminates accidental IP exposure in screenshots/recordings of `/circuit` output; cryptography, Tor routing, and experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Commit locally or push pending work (`#32`–`#35`) when ready (`Closes #35`).
 > > [!abstract]- `2026-12-27` · **9 entries**
 > > > [!note]- `19:53` — Implemented `#34`: `/nuke` Self-Destruct (Replacing `/panic --shred`) with Concurrent Binary-Matrix Skull Animation, Live Destruction Feed & Terminal Close
 > > > - **Category:** Feature / Security / TUI
