@@ -42,8 +42,23 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 7 entries
-> > [!abstract]- `2026-12-27` · **2 entries**
+> [!example]- **Week 4** · 2 days · 8 entries
+> > [!abstract]- `2026-12-27` · **3 entries**
+> > > [!note]- `04:50` — Implemented `#28`: Standard Go Workspace Layout (`cmd/veil/` + `internal/<domain>/`)
+> > > - **Category:** Refactor / Architecture / Build
+> > > - **Summary:** Reorganized the flat root repository into an idiomatic Go `cmd/veil/` + `internal/` workspace leaving only strictly necessary repo files (`go.mod`, `go.sum`, `README.md`, `LICENSE.md`, `TRADEMARK.md`, `.gitignore`, `.github/`, `Veil_Obsidian_Vault/`, `assets/`, `cmd/`, `internal/`) at root. Extracted 8 acyclic internal packages (`canary`, `clipboard`, `crypto`, `diag`, `protocol`, `tor`, `tui`, `vault`), broke the 3,176-line monolithic `main.go` into 8 focused files inside `internal/tui/`, moved `tor.exe` into `internal/tor/` (`//go:embed tor.exe`), moved Windows `.syso` resources into `cmd/veil/`, moved `Veil_Logo.png` into `assets/`, colocated all `*_test.go` suites alongside their domain packages, and updated `.gitignore` and GitHub Actions CI/Release workflows to build `./cmd/veil`.
+> > > - **Affected Files:**
+> > >   - `cmd/veil/{main.go, rsrc_windows_*.syso}` — Thin CLI entrypoint and linked Windows icon resources.
+> > >   - `internal/{crypto, clipboard, diag, vault, tor, canary, protocol, tui}/` — Modular Go packages + colocated unit test suites (`35` test functions across `8` packages) + embedded `internal/tor/tor.exe`.
+> > >   - `assets/Veil_Logo.png` — Moved logo asset out of repository root.
+> > >   - `.gitignore`, `.github/workflows/ci.yml`, `.github/workflows/release.yml` — Updated embedded Tor exclusion (`!internal/tor/tor.exe`) and `go build -o veil.exe ./cmd/veil`.
+> > >   - `README.md`, `Veil_Obsidian_Vault/**` — Synced build instructions, repository layout, CI spec, and TUI spec.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test -v ./...` — Passed across all 8 internal packages (`canary`, `clipboard`, `crypto`, `diag`, `protocol`, `tor`, `tui`, `vault`).
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux cross-compile (`GOOS=linux GOARCH=amd64 go build ./cmd/veil`) — Both passed (`exit 0`); `.\veil.exe --help` smoke test passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Structural refactor only; cryptographic primitives, wire framing, Tor routing, Canary mode, `/panic` behavior, and experimental/unaudited disclaimer remain 100% identical.
+> > > - **Follow-Ups:** Commit & push (`Closes #28`); also update the 2 `go build -o veil.exe` lines in `Veil_Website/index.html` (lines 811 & 813) to `go build -o veil.exe ./cmd/veil` when ready.
 > > > [!note]- `04:28` — Implemented `#27`: Framed 3-Box TUI Layout & 3-Pane `Tab` Focus Cycle
 > > > - **Category:** Feature / TUI / Refactor
 > > > - **Summary:** Upgraded all 5 session screens (`StateLoading`, `StatePrompt`, `StateKeyMismatchWarning`, `StateFatalError`, `StateChat`) to cohesive, edge-to-edge rounded Lipgloss containers with exact terminal row-budgeting (`chatOuterH + inputOuterH(3) + drawerOuterH == windowHeight`). Replaced unframed chat + 3-row textarea with a framed Chat Box (internal `Veil` + `shortOnion()` peer header, `───` divider, right-aligned `[/help] [F12] panic` hint, soft-wrapped `refreshChatViewport()` with `chatAutoTail`), a sleek 3-row Input Box (`> ` prompt), and a full 3-pane `Tab`/`Shift+Tab` focus cycle (`FocusInput → FocusChat → FocusDiagnostics`, `Esc` returns to `FocusInput`) with Veil Purple (`#6124DF`) active border, `#4A3A7A` passive Chat/Loading border, gray (`241`) unfocused border, and red (`196`) alert border on KeyMismatch/FatalError.

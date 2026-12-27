@@ -168,14 +168,14 @@ That's a design choice, not a missing feature: it means there is never a server,
 
 - **Windows** — the only supported platform right now (cross-platform builds are [on the roadmap](#project-status--roadmap))
 - **Go 1.26.5** — the version this project currently builds with
-- **A `tor.exe` binary** in the project root at build time, for `go:embed` to bundle into the final executable. This repo already tracks one; if it's ever missing, grab it from the [Tor Project's Expert Bundle](https://www.torproject.org/download/tor/) or a Tor Browser install.
+- **A `tor.exe` binary** at `internal/tor/tor.exe` at build time, for `go:embed` to bundle into the final executable. This repo already tracks one; if it's ever missing, grab it from the [Tor Project's Expert Bundle](https://www.torproject.org/download/tor/) or a Tor Browser install.
 
 ### Build from source
 
 ```bash
 git clone https://github.com/GNU-LuxTech/Veil.git
 cd Veil
-go build -o veil.exe
+go build -o veil.exe ./cmd/veil
 ```
 
 `go:embed` bakes `tor.exe` directly into the resulting binary at compile time, so the output is a single, fully self-contained, portable executable. Hand `veil.exe` to someone else and it just runs — no Go, no Tor, no setup on their end.

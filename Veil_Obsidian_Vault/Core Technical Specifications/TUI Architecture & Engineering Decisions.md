@@ -14,9 +14,9 @@ Veil uses a **hybrid CLI/TUI** built on Charm's Bubble Tea (`v1.3.10`), Bubbles 
 
 ---
 
-## 1. Bubble Tea State Machine (`main.go:appState`)
+## 1. Bubble Tea State Machine (`internal/tui/model.go:AppState`)
 
-All 11 states defined in `main.go`:
+All 11 states defined in `internal/tui/` (split cleanly across `styles.go`, `model.go`, `update.go`, `chat.go`, `layout.go`, `view.go`, `commands.go`, and `panic.go` in `#28`):
 
 | State | Purpose |
 | :--- | :--- |
@@ -32,7 +32,7 @@ All 11 states defined in `main.go`:
 | `StateChat` | Framed 3-box Lipgloss layout (`#27`): top Chat Box (`#4A3A7A` passive / `#6124DF` focused) with internal `Veil` + peer header, subtle `───` divider, right-aligned `[/help] [F12] panic` hint, and soft-wrapped scrollable `viewport` (`chatAutoTail`); compact 3-row middle Input Box (`> ` prompt, `1` inner line); optional bottom Diagnostics Box. `Tab`/`Shift+Tab` cycles `Input → Chat → Diagnostics` (`Esc` returns to `Input`). Interactive SAS modal overlays centered on top. |
 | `StateFatalError` | Red-bordered (`196`) framed session box displaying fatal error details above the optional Diagnostics drawer; `Esc` closes Tor and returns to `StateMainMenu`. |
 
-### Hybrid CLI Flag Routing (`main.go:main`)
+### Hybrid CLI Flag Routing (`cmd/veil/main.go:main`)
 
 | Flag | Behavior |
 | :--- | :--- |

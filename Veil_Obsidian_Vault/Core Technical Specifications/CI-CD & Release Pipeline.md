@@ -21,13 +21,16 @@ Triggered on every `push` to `main`, every `pull_request`, and manual `workflow_
 
 | Job | Runner | Steps |
 | :--- | :--- | :--- |
-| **`test-windows`** | `windows-latest` | `actions/checkout@v4`, `actions/setup-go@v5` (`go-version-file: go.mod`), `go vet ./...`, `go test -race -v ./...`, `go build -o veil.exe .`, `.\veil.exe --help` |
-| **`cross-check-linux`** | `ubuntu-latest` | `GOOS=windows GOARCH=amd64 go vet ./...` and `go build -o veil.exe .` (verifies `go:embed tor.exe` cross-compilation stays green) |
+| **`test-windows`** | `windows-latest` | `actions/checkout@v4`, `actions/setup-go@v5` (`go-version-file: go.mod`), `go vet ./...`, `go test -race -v ./...`, `go build -o veil.exe ./cmd/veil`, `.\veil.exe --help`, `.\veil.exe --canary-verify` |
+| **`cross-check-linux`** | `ubuntu-latest` | `GOOS=windows GOARCH=amd64 go vet ./...` and `go build -o veil.exe ./cmd/veil` (verifies `internal/tor` `go:embed tor.exe` cross-compilation stays green) |
 
-### Test Suite Coverage (M1 Baseline)
-- **`crypto_test.go`** — `encryptIdentity`/`decryptIdentity` round-trip, wrong passphrase, bit-flip tampering in salt/nonce/ciphertext/tag, and `generateSAS` symmetry & domain separation.
-- **`contacts_test.go`** — Isolated `t.TempDir()` CRUD, `.onion` normalization, case-insensitive lookup, `atomicWriteFile` temp cleanup, and legacy `map[string]string` migration.
-- **`protocol_test.go`** — `sanitizeDownloadName` path-traversal rejection, `performHandshake` over `net.Pipe()`, encrypted frame delivery & tamper warning, server-side `autoAccept`/`StateKeyMismatchWarning` `0x01`/`0x00` signaling, and `-v` session-key sanitization.
+### Test Suite Coverage (`internal/*/*_test.go`)
+- **`internal/crypto/crypto_test.go`** — Argon2id derivation, `GenerateSAS` symmetry & domain separation, and directional HKDF reflection rejection.
+- **`internal/vault/{vault,contacts}_test.go`** — Envelope `vault.key` CRUD, passphrase rewrap, identity rotation without losing contacts, legacy guard, and encrypted `contacts.json` CRUD + burner zero-disk checks.
+- **`internal/protocol/protocol_test.go`** — `SanitizeDownloadName` path-traversal rejection, `PerformHandshake` over `net.Pipe()`, uniform padded wire sizes, cover traffic concurrency, and sanitized `-v` telemetry.
+- **`internal/canary/canary_test.go` & `internal/tor/tor_test.go`** — Local TOFU `canary.sha256` pinning/mismatch/update, extracted `tor.exe` SHA-256 verification, and compact Tor circuit parser filtering/dedup/`all`.
+- **`internal/clipboard/clipboard_windows_test.go` & `internal/diag/diag_test.go`** — Win32 anti-history format registration, STA WinRT `IClipboardStatics2` activation, 500-line diagnostics ring buffer, and log-level category padding.
+- **`internal/tui/{tui_layout,verbose,panic,session}_test.go`** — Framed 3-box exact row budget (`80×24` & `120×34`), 3-pane `Tab` focus cycle, `Ctrl+L` / `/verbose on|off` / `/circuit`, `/panic` RAM + `--shred` wipe, safe `/copy`, passphrase state flow, and accept-byte signaling.
 
 ---
 
