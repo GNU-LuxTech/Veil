@@ -89,9 +89,9 @@ func (i contactItem) Title() string {
 
 func (i contactItem) Description() string {
 	if i.verified {
-		return i.address + ".onion  (verified)"
+		return shortOnion(i.address) + "  (verified)"
 	}
-	return i.address + ".onion  (unverified)"
+	return shortOnion(i.address) + "  (unverified)"
 }
 
 func (i contactItem) FilterValue() string { return i.name }
@@ -237,22 +237,28 @@ type uiModel struct {
 }
 
 func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
-	// Main Menu
+	// Main Menu (compact single-line items styled in Veil Purple for the centered card)
 	items := []list.Item{menuItem("Host a Chat (Listen)"), menuItem("Join a Chat (Connect)")}
 	if !burner {
 		items = append(items, menuItem("Change Master Passphrase"))
 	}
 	items = append(items, menuItem("License"), menuItem("Support Veil"))
-	l := list.New(items, list.NewDefaultDelegate(), 0, 0)
-	l.Title = "Veil — Ephemeral Encrypted Chat"
+	menuDelegate := list.NewDefaultDelegate()
+	menuDelegate.ShowDescription = false
+	menuDelegate.SetSpacing(0)
+	menuDelegate.Styles.SelectedTitle = menuDelegate.Styles.SelectedTitle.
+		Foreground(lipgloss.Color("#FFFDF5")).
+		BorderLeftForeground(lipgloss.Color("#6124DF")).
+		Bold(true)
+	l := list.New(items, menuDelegate, 52, len(items))
+	l.SetShowTitle(false)
 	l.SetShowStatusBar(false)
 	l.SetFilteringEnabled(false)
+	l.SetShowHelp(false)
+	l.SetShowPagination(false)
 
 	// Contacts list (pre-initialized as empty so WindowSizeMsg never hits a zero-value model)
-	cl := list.New([]list.Item{}, list.NewDefaultDelegate(), 0, 0)
-	cl.Title = "Saved Contacts"
-	cl.SetShowStatusBar(false)
-	cl.SetFilteringEnabled(false)
+	cl := buildContactsList(nil, 56, 4, false)
 
 	// Address Input
 	ti := textinput.New()
@@ -329,8 +335,8 @@ func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
 	}
 }
 
-// buildContactsList creates a list.Model from the current contacts map for the join screen.
-func buildContactsList(contacts map[string]vault.Contact, w, h int) list.Model {
+// buildContactsList creates a compact Veil-styled list.Model from the current contacts map.
+func buildContactsList(contacts map[string]vault.Contact, w, h int, paginate bool) list.Model {
 	names := make([]string, 0, len(contacts))
 	for name := range contacts {
 		names = append(names, name)
@@ -343,10 +349,22 @@ func buildContactsList(contacts map[string]vault.Contact, w, h int) list.Model {
 		items = append(items, contactItem{name: c.Name, address: c.Address, verified: c.Verified})
 	}
 
-	cl := list.New(items, list.NewDefaultDelegate(), w, h)
-	cl.Title = "Saved Contacts"
+	delegate := list.NewDefaultDelegate()
+	delegate.SetSpacing(0)
+	delegate.Styles.SelectedTitle = delegate.Styles.SelectedTitle.
+		Foreground(lipgloss.Color("#FFFDF5")).
+		BorderLeftForeground(lipgloss.Color("#6124DF")).
+		Bold(true)
+	delegate.Styles.SelectedDesc = delegate.Styles.SelectedDesc.
+		Foreground(lipgloss.Color("245")).
+		BorderLeftForeground(lipgloss.Color("#6124DF"))
+
+	cl := list.New(items, delegate, max(16, w), max(2, h))
+	cl.SetShowTitle(false)
 	cl.SetShowStatusBar(false)
 	cl.SetFilteringEnabled(false)
+	cl.SetShowHelp(false)
+	cl.SetShowPagination(paginate)
 	return cl
 }
 

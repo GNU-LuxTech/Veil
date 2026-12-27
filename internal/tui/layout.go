@@ -152,6 +152,143 @@ func (m uiModel) verboseDrawerOuterHeight() int {
 	return outer
 }
 
+const (
+	passphraseCardWidth = 60
+	mainMenuCardWidth   = 60
+	joinCardWidth       = 68
+)
+
+// cardOuterWidth clamps a preferred centered card width so it fits cleanly on narrow terminals.
+func (m uiModel) cardOuterWidth(preferred int) int {
+	w := m.windowWidth
+	if w <= 0 {
+		w = 80
+	}
+	maxW := w - 4
+	if maxW < 36 {
+		maxW = max(24, w-2)
+	}
+	if preferred > maxW {
+		return maxW
+	}
+	return preferred
+}
+
+// cardInnerWidth returns the usable content width inside a centered card (excluding 2 border + 4 pad cols).
+func (m uiModel) cardInnerWidth(preferred int) int {
+	return max(20, m.cardOuterWidth(preferred)-6)
+}
+
+// joinContactsListSpec returns the nested width, bounded height, and pagination mode for Saved Contacts.
+func (m uiModel) joinContactsListSpec() (w, h int, paginate bool) {
+	innerW := m.cardInnerWidth(joinCardWidth)
+	w = max(16, innerW-4) // nested rounded border (2) + horizontal padding (2)
+
+	winH := m.windowHeight
+	if winH <= 0 {
+		winH = 24
+	}
+	maxH := winH - 20
+	if maxH < 2 {
+		maxH = 2
+	}
+	if maxH > 8 {
+		maxH = 8
+	}
+
+	idealH := len(m.contacts) * 2
+	if idealH <= 0 {
+		return w, 2, false
+	}
+	if idealH <= maxH {
+		return w, idealH, false
+	}
+	return w, maxH, true
+}
+
+// rebuildContactsList rebuilds the Saved Contacts list sized for the centered Join card.
+func (m *uiModel) rebuildContactsList() {
+	cw, ch, paginate := m.joinContactsListSpec()
+	m.contactsList = buildContactsList(m.contacts, cw, ch, paginate)
+}
+
+// placeCenteredWithFooter centers content above the quiet bottom-pinned GPLv3 LicenseFooterLine
+// with exact terminal row budgeting across all pre-session screens.
+func (m uiModel) placeCenteredWithFooter(content string) string {
+	w, h := m.windowWidth, m.windowHeight
+	if w <= 0 {
+		w = 80
+	}
+	if h <= 0 {
+		h = 24
+	}
+
+	footerW := max(20, w-4)
+	footerText := InfoStyle.Copy().
+		Width(footerW).
+		Align(lipgloss.Center).
+		Render(LicenseFooterLine)
+	footerBlock := lipgloss.PlaceHorizontal(w, lipgloss.Center, footerText)
+
+	contentH := lipgloss.Height(content)
+	footerH := lipgloss.Height(footerBlock)
+
+	// Tight terminal fallback: keep everything vertically centered without clipping.
+	if h < contentH+footerH+1 {
+		combined := lipgloss.JoinVertical(lipgloss.Center, content, "", footerBlock)
+		return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, combined)
+	}
+
+	bottomPad := 0
+	if h >= contentH+footerH+3 {
+		bottomPad = 1
+	}
+	bodyH := h - footerH - bottomPad
+	topArea := lipgloss.Place(w, bodyH, lipgloss.Center, lipgloss.Center, content)
+
+	if bottomPad > 0 {
+		return lipgloss.JoinVertical(lipgloss.Left, topArea, footerBlock, "")
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, topArea, footerBlock)
+}
+
+// renderNestedInputBox wraps a single-line textinput inside a rounded box matching the #27 Input Box.
+func renderNestedInputBox(inputView string, innerW int, focused bool) string {
+	border := dimStyle
+	if focused {
+		border = focusedBoxStyle
+	}
+	return border.Copy().
+		Width(max(16, innerW-2)).
+		Padding(0, 1).
+		Render(inputView)
+}
+
+// renderCenteredCard renders a compact Veil Purple rounded card with internal Veil pill header,
+// optional right badge, subtle divider, body, and muted hints above the bottom-pinned GPLv3 footer.
+func (m uiModel) renderCenteredCard(preferredOuterW int, title, rightBadge, body, footerHint string) string {
+	outerW := m.cardOuterWidth(preferredOuterW)
+	boxW := max(24, outerW-2)
+	innerW := max(20, boxW-4)
+
+	left := TitleStyle.Render("Veil") + "  " + verboseInfoStyle.Render(title)
+	header := renderBoxHeader(left, rightBadge, innerW)
+	divider := dividerStyle.Render(strings.Repeat("─", innerW))
+
+	parts := []string{header, divider, "", body}
+	if footerHint != "" {
+		hint := InfoStyle.Copy().Width(innerW).Render(footerHint)
+		parts = append(parts, "", hint)
+	}
+
+	card := focusedBoxStyle.Copy().
+		Width(boxW).
+		Padding(0, 2).
+		Render(strings.Join(parts, "\n"))
+
+	return m.placeCenteredWithFooter(card)
+}
+
 // recalcLayout sizes all framed TUI containers, viewports, and inputs with exact row budgeting.
 func (m *uiModel) recalcLayout() {
 	w := m.windowWidth
@@ -163,8 +300,16 @@ func (m *uiModel) recalcLayout() {
 		h = 24
 	}
 
-	m.list.SetSize(w, max(6, h-2))
-	m.textinput.Width = max(10, w-4)
+	menuInnerW := m.cardInnerWidth(mainMenuCardWidth)
+	menuH := max(1, len(m.list.Items()))
+	m.list.SetSize(menuInnerW, menuH)
+
+	passNestedW := max(16, m.cardInnerWidth(passphraseCardWidth)-4)
+	m.passphraseInput.Width = max(12, passNestedW-3)
+	m.joinNickInput.Width = max(12, passNestedW-3)
+
+	joinNestedW := max(16, m.cardInnerWidth(joinCardWidth)-4)
+	m.textinput.Width = max(12, joinNestedW-3)
 
 	drawerOuterH := m.verboseDrawerOuterHeight()
 	// Chat Box (top) + Input Box (3 rows outer: 1 typing line + 2 borders) + Diagnostics Box (bottom).
@@ -188,11 +333,9 @@ func (m *uiModel) recalcLayout() {
 		m.verboseViewport.Height = max(1, drawerOuterH-3) // 2 border rows + 1 header row
 	}
 
-	contactsH := h/2 - 4
-	if contactsH < 3 {
-		contactsH = 3
-	}
-	m.contactsList.SetSize(max(10, w-4), contactsH)
+	cw, ch, paginate := m.joinContactsListSpec()
+	m.contactsList.SetShowPagination(paginate)
+	m.contactsList.SetSize(cw, ch)
 }
 
 // syncLicenseViewport soft-wraps the full GPLv3 notice to fit m.licenseViewport.Width.

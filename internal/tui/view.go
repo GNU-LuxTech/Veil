@@ -58,14 +58,6 @@ const splashLogoASCII = ` ██╗   ██╗███████╗██╗
    ╚═══╝  ╚══════╝╚═╝╚══════╝`
 
 func (m uiModel) renderSplash() string {
-	w, h := m.windowWidth, m.windowHeight
-	if w <= 0 {
-		w = 80
-	}
-	if h <= 0 {
-		h = 24
-	}
-
 	centerParts := []string{
 		splashLogoStyle.Render(splashLogoASCII),
 		"",
@@ -82,34 +74,123 @@ func (m uiModel) renderSplash() string {
 	centerParts = append(centerParts, "", "", promptStyle.Render("Press any key to start"))
 
 	centerBlock := lipgloss.JoinVertical(lipgloss.Center, centerParts...)
+	return m.placeCenteredWithFooter(centerBlock)
+}
 
-	footerW := max(20, w-4)
-	footerText := InfoStyle.Copy().
-		Width(footerW).
-		Align(lipgloss.Center).
-		Render(LicenseFooterLine)
-	footerBlock := lipgloss.PlaceHorizontal(w, lipgloss.Center, footerText)
+func (m uiModel) renderPassphraseCard(title, stepBadge, prompt, footerHint string) string {
+	innerW := m.cardInnerWidth(passphraseCardWidth)
+	parts := []string{
+		lipgloss.NewStyle().Width(innerW).Render(prompt),
+		"",
+		renderNestedInputBox(m.passphraseInput.View(), innerW, true),
+	}
+	if m.passphraseErr != "" {
+		parts = append(parts, "", ErrorStyle.Copy().Width(innerW).Render(m.passphraseErr))
+	}
+	var badge string
+	if stepBadge != "" {
+		badge = InfoStyle.Render(stepBadge)
+	}
+	return m.renderCenteredCard(passphraseCardWidth, title, badge, strings.Join(parts, "\n"), footerHint)
+}
 
-	centerH := lipgloss.Height(centerBlock)
-	footerH := lipgloss.Height(footerBlock)
+func (m uiModel) renderMainMenuCard() string {
+	innerW := m.cardInnerWidth(mainMenuCardWidth)
+	body := m.list.View()
+	if m.menuStatusMsg != "" {
+		body += "\n\n" + lipgloss.NewStyle().Width(innerW).Render(m.menuStatusMsg)
+	}
+	badge := ""
+	if m.burnerMode {
+		badge = splashBurnerBadgeStyle.Render("BURNER")
+	}
+	return m.renderCenteredCard(
+		mainMenuCardWidth,
+		"Main Menu",
+		badge,
+		body,
+		"[↑↓] move  ·  [Enter] select  ·  [q] quit  ·  [F12] panic",
+	)
+}
 
-	// Tight terminal fallback: keep everything vertically centered without clipping.
-	if h < centerH+footerH+1 {
-		combined := lipgloss.JoinVertical(lipgloss.Center, centerBlock, "", footerBlock)
-		return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, combined)
+func (m uiModel) renderJoinCard() string {
+	if m.joinSavingContact {
+		innerW := m.cardInnerWidth(passphraseCardWidth)
+		addr := strings.TrimSuffix(strings.TrimSpace(m.textinput.Value()), ".onion")
+		parts := []string{
+			lipgloss.NewStyle().Width(innerW).Render(InfoStyle.Render("Address: ") + cmdStyle.Render(addr+".onion")),
+			"",
+			"Nickname:",
+			renderNestedInputBox(m.joinNickInput.View(), innerW, true),
+		}
+		if m.joinStatusMsg != "" {
+			parts = append(parts, "", ErrorStyle.Copy().Width(innerW).Render(m.joinStatusMsg))
+		}
+		badge := ""
+		if m.burnerMode {
+			badge = splashBurnerBadgeStyle.Render("RAM-ONLY")
+		}
+		return m.renderCenteredCard(
+			passphraseCardWidth,
+			"Save Contact",
+			badge,
+			strings.Join(parts, "\n"),
+			"[Enter] save  ·  [Esc] cancel",
+		)
 	}
 
-	bottomPad := 0
-	if h >= centerH+footerH+3 {
-		bottomPad = 1
+	innerW := m.cardInnerWidth(joinCardWidth)
+	badge := ""
+	if m.burnerMode {
+		badge = splashBurnerBadgeStyle.Render("BURNER")
 	}
-	bodyH := h - footerH - bottomPad
-	topArea := lipgloss.Place(w, bodyH, lipgloss.Center, lipgloss.Center, centerBlock)
 
-	if bottomPad > 0 {
-		return lipgloss.JoinVertical(lipgloss.Left, topArea, footerBlock, "")
+	if len(m.contacts) > 0 {
+		contactsLabel := InfoStyle.Render("Saved Contacts")
+		inputLabel := InfoStyle.Render("Target .onion Address")
+		contactsBorder := dimStyle
+		footer := "[Tab] switch · [Enter] connect · [Ctrl+S] save · [Esc] back"
+		if m.joinFocusList {
+			contactsLabel = verboseInfoStyle.Render("Saved Contacts")
+			contactsBorder = focusedBoxStyle
+			footer = "[Tab] switch · [Enter] connect · [Ctrl+D] delete · [Esc] back"
+		} else {
+			inputLabel = verboseInfoStyle.Render("Target .onion Address")
+		}
+
+		contactsBox := contactsBorder.Copy().
+			Width(max(16, innerW-2)).
+			Padding(0, 1).
+			Render(m.contactsList.View())
+
+		parts := []string{
+			contactsLabel,
+			contactsBox,
+			"",
+			inputLabel,
+			renderNestedInputBox(m.textinput.View(), innerW, !m.joinFocusList),
+		}
+		if m.joinStatusMsg != "" {
+			parts = append(parts, "", lipgloss.NewStyle().Width(innerW).Render(m.joinStatusMsg))
+		}
+		return m.renderCenteredCard(joinCardWidth, "Join a Chat", badge, strings.Join(parts, "\n"), footer)
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, topArea, footerBlock)
+
+	parts := []string{
+		lipgloss.NewStyle().Width(innerW).Render("Enter target .onion address:"),
+		"",
+		renderNestedInputBox(m.textinput.View(), innerW, true),
+	}
+	if m.joinStatusMsg != "" {
+		parts = append(parts, "", lipgloss.NewStyle().Width(innerW).Render(m.joinStatusMsg))
+	}
+	return m.renderCenteredCard(
+		joinCardWidth,
+		"Join a Chat",
+		badge,
+		strings.Join(parts, "\n"),
+		"[Enter] connect  ·  [Ctrl+S] save as contact  ·  [Esc] back",
+	)
 }
 
 func (m uiModel) View() string {
@@ -119,45 +200,39 @@ func (m uiModel) View() string {
 		return m.renderSplash()
 
 	case StateCreatePassphrase:
+		step := "Step 1/2"
 		prompt := "Create a master passphrase to secure your local identity:"
 		if m.confirmMode {
+			step = "Step 2/2"
 			prompt = "Confirm master passphrase:"
 		}
-		errStr := ""
-		if m.passphraseErr != "" {
-			errStr = "\n  " + ErrorStyle.Render(m.passphraseErr) + "\n"
-		}
-		return fmt.Sprintf("\n  %s\n\n  %s\n%s", prompt, m.passphraseInput.View(), errStr)
+		return m.renderPassphraseCard("Create Vault", step, prompt, "[Enter] continue  ·  [Ctrl+C] quit  ·  [F12] panic")
 
 	case StateEnterPassphrase:
-		errStr := ""
-		if m.passphraseErr != "" {
-			errStr = "\n  " + ErrorStyle.Render(m.passphraseErr) + "\n"
-		}
-		return fmt.Sprintf("\n  Enter master passphrase to unlock your identity:\n\n  %s\n%s", m.passphraseInput.View(), errStr)
+		return m.renderPassphraseCard(
+			"Unlock Vault",
+			"",
+			"Enter master passphrase to unlock your identity:",
+			"[Enter] unlock  ·  [Ctrl+C] quit  ·  [F12] panic",
+		)
 
 	case StateChangePassphrase:
-		var prompt string
+		var step, prompt string
 		switch m.changePassStep {
 		case 0:
-			prompt = "Change Master Passphrase (1/3) — Enter current passphrase:"
+			step = "Step 1/3"
+			prompt = "Enter your current master passphrase:"
 		case 1:
-			prompt = "Change Master Passphrase (2/3) — Enter new passphrase:"
+			step = "Step 2/3"
+			prompt = "Enter a new master passphrase:"
 		default:
-			prompt = "Change Master Passphrase (3/3) — Confirm new passphrase:"
+			step = "Step 3/3"
+			prompt = "Confirm your new master passphrase:"
 		}
-		errStr := ""
-		if m.passphraseErr != "" {
-			errStr = "\n  " + ErrorStyle.Render(m.passphraseErr) + "\n"
-		}
-		return fmt.Sprintf("\n  %s\n\n  %s\n%s\n  %s", prompt, m.passphraseInput.View(), errStr, InfoStyle.Render("[Enter] continue  •  [Esc] cancel"))
+		return m.renderPassphraseCard("Change Passphrase", step, prompt, "[Enter] continue  ·  [Esc] cancel  ·  [F12] panic")
 
 	case StateMainMenu:
-		footer := "\n  " + InfoStyle.Render(LicenseFooterLine)
-		if m.menuStatusMsg != "" {
-			return m.list.View() + "\n  " + m.menuStatusMsg + footer
-		}
-		return m.list.View() + footer
+		return m.renderMainMenuCard()
 
 	case StateLicense:
 		return m.renderSessionBox(
@@ -176,49 +251,7 @@ func (m uiModel) View() string {
 		)
 
 	case StateInputAddress:
-		statusLine := ""
-		if m.joinStatusMsg != "" {
-			statusLine = "\n  " + m.joinStatusMsg
-		}
-
-		// Nickname sub-prompt overlay
-		if m.joinSavingContact {
-			addr := strings.TrimSuffix(strings.TrimSpace(m.textinput.Value()), ".onion")
-			return fmt.Sprintf(
-				"  Save contact\n  Address: %s.onion\n\n  Nickname: %s\n\n  [Enter] save  •  [Esc] cancel",
-				addr, m.joinNickInput.View(),
-			)
-		}
-
-		if len(m.contacts) > 0 {
-			contactsBox := m.contactsList.View()
-			inputBox := m.textinput.View()
-
-			var cStyle, iStyle lipgloss.Style
-			var footer string
-			if m.joinFocusList {
-				cStyle = focusedStyle
-				iStyle = dimStyle
-				footer = "[Tab] switch  •  [Enter] connect  •  [Ctrl+D] delete contact  •  [Esc] back"
-			} else {
-				cStyle = dimStyle
-				iStyle = focusedStyle
-				footer = "[Tab] switch  •  [Enter] connect  •  [Ctrl+S] save as contact  •  [Esc] back"
-			}
-
-			return fmt.Sprintf(
-				"%s\n\n%s\n\n%s%s",
-				cStyle.Render(contactsBox),
-				iStyle.Render(inputBox),
-				footer,
-				statusLine,
-			)
-		}
-		return fmt.Sprintf(
-			"  Enter Target Onion Address\n\n  %s\n\n  [Enter] connect  •  [Ctrl+S] save as contact  •  [Esc] back%s",
-			m.textinput.View(),
-			statusLine,
-		)
+		return m.renderJoinCard()
 
 	case StateLoading:
 		modeTitle := "Connecting"

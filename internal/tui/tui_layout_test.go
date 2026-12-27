@@ -167,3 +167,131 @@ func TestFramedSessionScreensAndExactRowBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestPreSessionCenteredCardsLayoutAndExactRowBudget(t *testing.T) {
+	longOnionA := "xergprunqc72ab34cd56ef78gh90ij12kl34mn56op78qr90stuvn57a"
+	longOnionB := "w2zjyfsytqso53quojqdyuwyjyx5qrogd4i4dgotjpe43652irhwcsid"
+
+	assertCenteredCard := func(t *testing.T, label, view string, w, h int, wants ...string) {
+		t.Helper()
+		lines := strings.Split(view, "\n")
+		if len(lines) != h {
+			t.Fatalf("%s (%dx%d): rendered %d rows, want exact %d", label, w, h, len(lines), h)
+		}
+		if !strings.Contains(view, "╭") || !strings.Contains(view, "╰") || !strings.Contains(view, "───") {
+			t.Fatalf("%s (%dx%d): missing rounded card chrome:\n%s", label, w, h, view)
+		}
+
+		// Verify the card is centered (not pinned to row 0 or column 0).
+		topBorderRow, topBorderCol, footerRow := -1, -1, -1
+		for idx, line := range lines {
+			if topBorderRow < 0 {
+				if col := strings.Index(line, "╭"); col >= 0 {
+					topBorderRow = idx
+					topBorderCol = col
+				}
+			}
+			if strings.Contains(line, "NO WARRANTY") {
+				footerRow = idx
+			}
+		}
+		if topBorderRow <= 0 || topBorderCol <= 0 {
+			t.Fatalf("%s (%dx%d): expected centered card away from top-left, got top border at row=%d col=%d", label, w, h, topBorderRow, topBorderCol)
+		}
+		if footerRow < h-4 {
+			t.Fatalf("%s (%dx%d): expected bottom-pinned GPLv3 footer in bottom rows, got row=%d", label, w, h, footerRow)
+		}
+
+		for _, want := range wants {
+			if !strings.Contains(view, want) {
+				t.Fatalf("%s (%dx%d): missing %q:\n%s", label, w, h, want, view)
+			}
+		}
+	}
+
+	for _, size := range [][2]int{{80, 24}, {100, 28}, {120, 34}} {
+		w, h := size[0], size[1]
+
+		// Passphrase screens: Enter, Create (1/2 & 2/2), Change (1/3–3/3).
+		m := initialModel(map[string]vault.Contact{}, false)
+		updated, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+		m = updated.(uiModel)
+
+		m.state = StateEnterPassphrase
+		m.passphraseErr = "Incorrect passphrase. Please try again."
+		assertCenteredCard(t, "StateEnterPassphrase", m.View(), w, h,
+			"Unlock Vault", "Enter master passphrase", "Incorrect passphrase")
+
+		m.state = StateCreatePassphrase
+		m.confirmMode = false
+		m.passphraseErr = ""
+		assertCenteredCard(t, "StateCreatePassphrase(1/2)", m.View(), w, h,
+			"Create Vault", "Step 1/2", "Create a master passphrase")
+		m.confirmMode = true
+		assertCenteredCard(t, "StateCreatePassphrase(2/2)", m.View(), w, h,
+			"Create Vault", "Step 2/2", "Confirm master passphrase")
+
+		m.state = StateChangePassphrase
+		for step, wantStep := range []string{"Step 1/3", "Step 2/3", "Step 3/3"} {
+			m.changePassStep = step
+			assertCenteredCard(t, fmt.Sprintf("StateChangePassphrase(%s)", wantStep), m.View(), w, h,
+				"Change Passphrase", wantStep)
+		}
+
+		// Main Menu: normal and burner modes, confirming all menu entries render visibly.
+		for _, burner := range []bool{false, true} {
+			mm := initialModel(map[string]vault.Contact{}, burner)
+			mm.state = StateMainMenu
+			mm.menuStatusMsg = "✓ Vault ready"
+			updated, _ = mm.Update(tea.WindowSizeMsg{Width: w, Height: h})
+			mm = updated.(uiModel)
+
+			wants := []string{"Main Menu", "Host a Chat (Listen)", "Join a Chat (Connect)", "License", "Support Veil", "Vault ready"}
+			if burner {
+				wants = append(wants, "BURNER")
+			} else {
+				wants = append(wants, "Change Master Passphrase")
+			}
+			view := mm.View()
+			assertCenteredCard(t, fmt.Sprintf("StateMainMenu(burner=%v)", burner), view, w, h, wants...)
+			if burner && strings.Contains(view, "Change Master Passphrase") {
+				t.Fatalf("StateMainMenu(burner=true) should omit Change Master Passphrase")
+			}
+		}
+
+		// Join a Chat: empty contacts, with saved contacts (Tab focus toggle), and Save Contact overlay.
+		jm := initialModel(map[string]vault.Contact{}, false)
+		jm.state = StateInputAddress
+		updated, _ = jm.Update(tea.WindowSizeMsg{Width: w, Height: h})
+		jm = updated.(uiModel)
+		assertCenteredCard(t, "StateInputAddress(empty)", jm.View(), w, h,
+			"Join a Chat", "Enter target .onion address:")
+
+		jm.contacts = map[string]vault.Contact{
+			"alice": {Name: "Alice", Address: longOnionA, Verified: true},
+			"bob":   {Name: "Bob", Address: longOnionB, Verified: false},
+		}
+		jm.joinFocusList = true
+		jm.textinput.Blur()
+		jm.rebuildContactsList()
+		assertCenteredCard(t, "StateInputAddress(contacts)", jm.View(), w, h,
+			"Join a Chat", "Saved Contacts", "Target .onion Address", "Alice", "(verified)", "Bob", "(unverified)")
+
+		// Tab switches focus cleanly to the .onion input box and activates textinput focus.
+		updated, _ = jm.Update(tea.KeyMsg{Type: tea.KeyTab})
+		jm = updated.(uiModel)
+		if jm.joinFocusList || !jm.textinput.Focused() {
+			t.Fatalf("expected Tab from contacts list to focus .onion textinput")
+		}
+
+		// Ctrl+S opens centered Save Contact card overlay.
+		jm.textinput.SetValue(longOnionA + ".onion")
+		updated, _ = jm.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+		jm = updated.(uiModel)
+		if !jm.joinSavingContact {
+			t.Fatalf("expected Ctrl+S to open joinSavingContact overlay")
+		}
+		assertCenteredCard(t, "StateInputAddress(save-contact)", jm.View(), w, h,
+			"Save Contact", "Nickname:", "[Enter] save")
+	}
+}

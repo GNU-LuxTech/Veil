@@ -319,13 +319,20 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.menuStatusMsg = ""
 					m.isServer = false
 					m.state = StateInputAddress
-					contactsH := m.windowHeight/2 - 4
-					if contactsH < 3 {
-						contactsH = 3
-					}
-					m.contactsList = buildContactsList(m.contacts, m.windowWidth-4, contactsH)
-					m.joinFocusList = len(m.contacts) > 0
+					m.joinSavingContact = false
+					m.joinStatusMsg = ""
 					m.textinput.SetValue("")
+					m.joinFocusList = len(m.contacts) > 0
+					if m.joinFocusList {
+						m.textinput.Blur()
+					} else {
+						m.textinput.Focus()
+					}
+					m.rebuildContactsList()
+					m.recalcLayout()
+					if !m.joinFocusList {
+						return m, textinput.Blink
+					}
 					return m, nil
 				} else if ok && i == "Change Master Passphrase" && !m.burnerMode {
 					m.menuStatusMsg = ""
@@ -370,7 +377,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.joinSavingContact = false
 					m.joinNickInput.SetValue("")
 					m.joinStatusMsg = ""
-					return m, nil
+					m.textinput.Focus()
+					return m, textinput.Blink
 				case tea.KeyEnter:
 					nick := strings.TrimSpace(m.joinNickInput.Value())
 					addr := strings.TrimSuffix(strings.TrimSpace(m.textinput.Value()), ".onion")
@@ -382,20 +390,17 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.joinStatusMsg = "Error: " + err.Error()
 					} else {
 						m.contacts[strings.ToLower(nick)] = vault.Contact{Name: nick, Address: addr, Verified: false}
-						contactsH := m.windowHeight/2 - 4
-						if contactsH < 3 {
-							contactsH = 3
-						}
-						m.contactsList = buildContactsList(m.contacts, m.windowWidth-4, contactsH)
+						m.rebuildContactsList()
 						m.joinSavingContact = false
 						m.joinNickInput.SetValue("")
 						m.textinput.SetValue("")
 						m.joinFocusList = true
+						m.textinput.Blur()
 						suffix := ""
 						if m.burnerMode {
 							suffix = " (RAM only — burner mode)"
 						}
-						m.joinStatusMsg = cmdStyle.Render("✓ Saved contact: \"" + nick + "\" → " + addr + ".onion" + suffix)
+						m.joinStatusMsg = cmdStyle.Render("✓ Saved contact: \"" + nick + "\" → " + shortOnion(addr) + suffix)
 					}
 					return m, nil
 				default:
@@ -415,7 +420,12 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if len(m.contacts) > 0 {
 					m.joinFocusList = !m.joinFocusList
 					m.joinStatusMsg = ""
-					return m, nil
+					if m.joinFocusList {
+						m.textinput.Blur()
+						return m, nil
+					}
+					m.textinput.Focus()
+					return m, textinput.Blink
 				}
 
 			case tea.KeyEnter:
@@ -444,15 +454,13 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							m.joinStatusMsg = "Error: " + err.Error()
 						} else {
 							delete(m.contacts, strings.ToLower(item.name))
-							contactsH := m.windowHeight/2 - 4
-							if contactsH < 3 {
-								contactsH = 3
-							}
-							m.contactsList = buildContactsList(m.contacts, m.windowWidth-4, contactsH)
+							m.rebuildContactsList()
+							m.joinStatusMsg = cmdStyle.Render("✓ Deleted contact \"" + item.name + "\"")
 							if len(m.contacts) == 0 {
 								m.joinFocusList = false
+								m.textinput.Focus()
+								return m, textinput.Blink
 							}
-							m.joinStatusMsg = cmdStyle.Render("✓ Deleted contact \"" + item.name + "\"")
 						}
 					}
 					return m, nil
