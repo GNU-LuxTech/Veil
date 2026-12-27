@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 GNU-LuxTech <contact@gnuluxtech.com>
+
 package tui
 
 import (
@@ -95,6 +98,7 @@ func wipeModelMemory(m *uiModel) {
 	m.fatalError = ""
 
 	m.viewport.SetContent("")
+	m.licenseViewport.SetContent("")
 	m.verboseViewport.SetContent("")
 	m.chatFocus = FocusInput
 	m.chatAutoTail = true

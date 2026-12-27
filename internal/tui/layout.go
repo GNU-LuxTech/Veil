@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 GNU-LuxTech <contact@gnuluxtech.com>
+
 package tui
 
 import (
@@ -160,7 +163,7 @@ func (m *uiModel) recalcLayout() {
 		h = 24
 	}
 
-	m.list.SetSize(w, h)
+	m.list.SetSize(w, max(6, h-2))
 	m.textinput.Width = max(10, w-4)
 
 	drawerOuterH := m.verboseDrawerOuterHeight()
@@ -174,6 +177,8 @@ func (m *uiModel) recalcLayout() {
 	// Chat Box inner chrome: 2 border rows + 1 header row + 1 divider row = 4 rows.
 	m.viewport.Width = innerW
 	m.viewport.Height = max(2, chatOuterH-4)
+	m.licenseViewport.Width = innerW
+	m.licenseViewport.Height = max(2, h-4)
 	m.textarea.SetWidth(innerW)
 
 	if drawerOuterH > 0 {
@@ -186,6 +191,16 @@ func (m *uiModel) recalcLayout() {
 		contactsH = 3
 	}
 	m.contactsList.SetSize(max(10, w-4), contactsH)
+}
+
+// syncLicenseViewport soft-wraps the full GPLv3 notice to fit m.licenseViewport.Width.
+func (m *uiModel) syncLicenseViewport() {
+	wrapW := m.licenseViewport.Width
+	if wrapW < 20 {
+		wrapW = 76
+	}
+	wrapped := lipgloss.NewStyle().Width(wrapW).Render(LicenseFullNotice())
+	m.licenseViewport.SetContent(wrapped)
 }
 
 // syncVerboseViewport pulls the latest RAM ring buffer and cover counters into verboseViewport.

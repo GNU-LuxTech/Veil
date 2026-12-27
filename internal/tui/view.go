@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 GNU-LuxTech <contact@gnuluxtech.com>
+
 package tui
 
 import (
@@ -72,6 +75,8 @@ func (m uiModel) View() string {
 			logoStyle.Render(logoASCII),
 			"",
 			subtitleStyle.Render("Ephemeral • Encrypted • Untraced"),
+			"",
+			InfoStyle.Render(LicenseFooterLine),
 		)
 
 		return lipgloss.Place(
@@ -117,10 +122,19 @@ func (m uiModel) View() string {
 		return fmt.Sprintf("\n  %s\n\n  %s\n%s\n  %s", prompt, m.passphraseInput.View(), errStr, InfoStyle.Render("[Enter] continue  •  [Esc] cancel"))
 
 	case StateMainMenu:
+		footer := "\n  " + InfoStyle.Render(LicenseFooterLine)
 		if m.menuStatusMsg != "" {
-			return m.list.View() + "\n  " + m.menuStatusMsg + "\n"
+			return m.list.View() + "\n  " + m.menuStatusMsg + footer
 		}
-		return m.list.View()
+		return m.list.View() + footer
+
+	case StateLicense:
+		return m.renderSessionBox(
+			"License & Warranty (GPLv3)",
+			"[↑↓/PgUp/PgDn] scroll  [Esc/q] menu",
+			m.licenseViewport.View(),
+			chatBoxStyle,
+		)
 
 	case StateInputAddress:
 		statusLine := ""

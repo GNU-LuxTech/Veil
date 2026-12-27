@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 GNU-LuxTech <contact@gnuluxtech.com>
+
 package tui
 
 import (
@@ -32,7 +35,7 @@ func TestVerboseDrawerToggleAndLayout(t *testing.T) {
 			t.Fatalf("expected supportsVerboseDrawer() == true for state %v", st)
 		}
 	}
-	preSessionStates := []AppState{StateSplash, StateCreatePassphrase, StateEnterPassphrase, StateChangePassphrase, StateMainMenu, StateInputAddress}
+	preSessionStates := []AppState{StateSplash, StateCreatePassphrase, StateEnterPassphrase, StateChangePassphrase, StateMainMenu, StateInputAddress, StateLicense}
 	for _, st := range preSessionStates {
 		m.state = st
 		if m.supportsVerboseDrawer() {

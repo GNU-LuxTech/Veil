@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 GNU-LuxTech <contact@gnuluxtech.com>
+
 package tui
 
 import (
@@ -65,6 +68,9 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.recalcLayout()
 		m.refreshChatViewport()
 		m.syncVerboseViewport()
+		if m.state == StateLicense {
+			m.syncLicenseViewport()
+		}
 	}
 
 	// State-machine updates
@@ -314,6 +320,13 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.passphraseInput.Focus()
 					m.state = StateChangePassphrase
 					return m, textinput.Blink
+				} else if ok && i == "License" {
+					m.menuStatusMsg = ""
+					m.state = StateLicense
+					m.recalcLayout()
+					m.syncLicenseViewport()
+					m.licenseViewport.GotoTop()
+					return m, nil
 				}
 			}
 		}
@@ -684,6 +697,47 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
 				}
 				return m, tea.Batch(cmds...)
+			}
+		}
+		return m, nil
+
+	// ── LICENSE & WARRANTY VIEWER ───────────────────────────────────────────────
+	case StateLicense:
+		if keyMsg, ok := msg.(tea.KeyMsg); ok {
+			switch keyMsg.Type {
+			case tea.KeyEsc, tea.KeyEnter:
+				m.state = StateMainMenu
+				return m, nil
+			case tea.KeyUp:
+				m.licenseViewport.LineUp(1)
+				return m, nil
+			case tea.KeyDown:
+				m.licenseViewport.LineDown(1)
+				return m, nil
+			case tea.KeyPgUp:
+				m.licenseViewport.HalfViewUp()
+				return m, nil
+			case tea.KeyPgDown:
+				m.licenseViewport.HalfViewDown()
+				return m, nil
+			case tea.KeyHome:
+				m.licenseViewport.GotoTop()
+				return m, nil
+			case tea.KeyEnd:
+				m.licenseViewport.GotoBottom()
+				return m, nil
+			default:
+				switch keyMsg.String() {
+				case "q", "Q":
+					m.state = StateMainMenu
+					return m, nil
+				case "k":
+					m.licenseViewport.LineUp(1)
+					return m, nil
+				case "j":
+					m.licenseViewport.LineDown(1)
+					return m, nil
+				}
 			}
 		}
 		return m, nil

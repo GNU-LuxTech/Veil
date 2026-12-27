@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 GNU-LuxTech <contact@gnuluxtech.com>
+
 package tui
 
 import (
@@ -50,6 +53,7 @@ const (
 	StateEnterPassphrase
 	StateChangePassphrase
 	StateKeyMismatchWarning
+	StateLicense
 )
 
 // ChatFocus tracks which framed container in StateChat currently owns keyboard input/scrolling.
@@ -203,12 +207,13 @@ type uiModel struct {
 	progressSub     chan fileProgressMsg
 
 	// UI Components
-	list         list.Model
-	contactsList list.Model
-	spinner      spinner.Model
-	textinput    textinput.Model
-	viewport     viewport.Model
-	textarea     textarea.Model
+	list            list.Model
+	contactsList    list.Model
+	spinner         spinner.Model
+	textinput       textinput.Model
+	viewport        viewport.Model
+	licenseViewport viewport.Model
+	textarea        textarea.Model
 	loadingMsg   string
 	fatalError   string
 	messages     []string
@@ -231,6 +236,7 @@ func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
 	if !burner {
 		items = append(items, menuItem("Change Master Passphrase"))
 	}
+	items = append(items, menuItem("License"))
 	l := list.New(items, list.NewDefaultDelegate(), 0, 0)
 	l.Title = "Veil — Ephemeral Encrypted Chat"
 	l.SetShowStatusBar(false)
@@ -274,6 +280,7 @@ func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
 	ta.KeyMap.InsertNewline.SetEnabled(false)
 
 	vp := viewport.New(80, 20)
+	lvp := viewport.New(76, 18)
 	vvp := viewport.New(76, 6)
 
 	// Nickname Input (for saving contacts from Join screen)
@@ -300,6 +307,7 @@ func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
 		sasNickInput:    sni,
 		textarea:        ta,
 		viewport:        vp,
+		licenseViewport: lvp,
 		verboseViewport: vvp,
 		chatFocus:       FocusInput,
 		chatAutoTail:    true,

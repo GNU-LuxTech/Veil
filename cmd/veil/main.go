@@ -1,10 +1,12 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Veil is the official P2P messaging application.
 // Official source: https://github.com/GNU-LuxTech/Veil
+// Contact: contact@gnuluxtech.com
 
 /*
 Veil is an E2EE P2P messaging application built for privacy-conscious users who value security and simplicity.
 
-Copyright (c) 2026 GNU-LuxTech. All rights reserved.
+Copyright (C) 2026 GNU-LuxTech <contact@gnuluxtech.com>. All rights reserved.
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -42,6 +44,8 @@ func main() {
 	verboseFlag := flag.Bool("v", false, "Enable verbose diagnostic output (crypto steps, Tor circuit info)")
 	canaryVerify := flag.Bool("canary-verify", false, "Verify veil.exe and embedded tor.exe SHA-256 against ~/.veil/canary.sha256")
 	canaryUpdate := flag.Bool("canary-update", false, "Update ~/.veil/canary.sha256 pin after verifying an upgraded release")
+	licenseFlag := flag.Bool("license", false, "Display GNU GPLv3 license, redistribution conditions, and contact info")
+	warrantyFlag := flag.Bool("warranty", false, "Display GPLv3 Section 15-16 disclaimer of warranty and limitation of liability")
 
 	flag.Usage = func() {
 		banner := tui.TitleStyle.Render(" Veil — Ephemeral Encrypted P2P Messenger ")
@@ -59,10 +63,13 @@ func main() {
 		fmt.Println("  --canary-update        Update ~/.veil/canary.sha256 pin after upgrading Veil")
 		fmt.Println("  --quiet                Suppress ASCII splash screen on launch")
 		fmt.Println("  -v                     Open split diagnostics drawer on launch (RAM-only; Ctrl+L hides/shows)")
+		fmt.Println("  --license              Show GNU GPLv3 license, redistribution terms & contact info")
+		fmt.Println("  --warranty             Show GPLv3 disclaimer of warranty & limitation of liability")
 		fmt.Println("  --help, -h             Show this help menu")
 		fmt.Println()
 		fmt.Println(tui.InfoStyle.Render("IN-CHAT COMMANDS:"))
 		fmt.Println("  /help                  Show in-session help menu")
+		fmt.Println("  /license               Display GPLv3 copyright, redistribution & NO WARRANTY notice")
 		fmt.Println("  /sas, /verify          Display NATO SAS verification code & fingerprint")
 		fmt.Println("  /verbose on | off      Turn live diagnostics drawer on or off (Ctrl+L hides/shows; Tab scrolls)")
 		fmt.Println("  /circuit [all]         Print active Tor circuit hops (use 'all' for every built circuit)")
@@ -79,6 +86,15 @@ func main() {
 	}
 
 	flag.Parse()
+
+	if *licenseFlag {
+		fmt.Println(tui.LicenseFullNotice())
+		os.Exit(0)
+	}
+	if *warrantyFlag {
+		fmt.Println(tui.WarrantyNotice())
+		os.Exit(0)
+	}
 
 	// Canary CLI commands run before initializing the TUI or unlocking the vault.
 	if *canaryVerify {
