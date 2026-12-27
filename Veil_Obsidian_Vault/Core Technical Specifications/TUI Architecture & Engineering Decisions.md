@@ -42,7 +42,7 @@ All 11 states defined in `main.go`:
 | `--auto-accept` | Auto-accepts incoming connections and file offers from **saved contacts only** (`m.peerNick != ""`). |
 | `--quiet` | Suppresses `StateSplash` on interactive launches. |
 | `--change-passphrase` | Routes to `StateChangePassphrase` to re-wrap `vault.key` atomically. |
-| `-v` | Enables dim-cyan stderr diagnostic logging (`vlog()`). Does not suppress or depend on `--quiet`. |
+| `-v` | Opens the bottom Split Diagnostics Drawer on launch (RAM-only 500-line ring buffer via `verbose.go`; `Ctrl+L` hides/shows drawer while active, `/verbose on \| off` controls live mode). Independent of `--quiet`. |
 | `--help`, `-h` | Prints styled CLI flag and in-chat command reference. |
 
 ---
@@ -85,6 +85,8 @@ Implemented in `c6e539c` (`2026-08-14`), reusing the active encrypted AEAD strea
 | :--- | :--- | :--- |
 | `/help` | Implemented | Lists available in-session commands |
 | `/sas`, `/verify` | Implemented | Opens interactive NATO SAS & hex fingerprint modal |
+| `/verbose on \| off` | Implemented | Explicitly turns live verbose diagnostics ON (opens drawer + refreshes Tor hops, never closes it) or OFF (closes drawer); bare `/verbose` prints usage locally. `Ctrl+L` strictly hides/shows the drawer container while active; `Tab` focuses drawer in chat. |
+| `/circuit [all]` | Implemented | Read-only compact 1-line Tor circuit snapshot prioritizing active `HS_*_REND`/`HS_SERVICE_INTRO` circuits + 1-line background summary (`all` dumps every built circuit) without altering verbose or drawer state |
 | `/copy` | Implemented | Copies own `.onion` address safely (Windows `CanIncludeInClipboardHistory=0`, `CanUploadToCloudClipboard=0`, `ExcludeClipboardContentFromMonitorProcessing`) |
 | `/copy peer` | Implemented | Copies active peer's `.onion` address safely with the same privacy flags |
 | `/add <name>` | Implemented | Saves current peer (with current `peerPubB64` & `peerVerified`) to `contacts.json` |
@@ -106,7 +108,7 @@ Implemented in `c6e539c` (`2026-08-14`), reusing the active encrypted AEAD strea
 2. **ADR-2 — Drop Opt-In Local Session Transcripts (`2026-08-14`, `1c4e782`):** Explicitly removed the planned opt-in transcript feature from the roadmap to uphold strict zero-disk-persistence for message contents.
 3. **ADR-3 — GPLv3 + Separate Trademark Policy (`2026-07-13`, `ce5cb9d`):** Publicly auditable GPLv3 source code ([[LICENSE]]) paired with [[TRADEMARK]] so anyone can audit/fork the code while preventing confusing commercial re-brands using the Veil name or logo.
 4. **ADR-4 — Single-Binary Windows Distribution via `go:embed` (`2026-07-18`, `4af6f7b`, `84e8dba`, `8835eba`):** Bundles `tor.exe` and Windows `.syso` icons (`386` and `amd64`) directly into `veil.exe` for zero-setup portability.
-5. **ADR-5 — Stderr-Only `-v` Diagnostic Stream (`2026-09-21`):** Directs verbose logs solely to `os.Stderr` with zero disk persistence, keeping Bubble Tea's alt-screen intact and avoiding new forensic artifacts.
+5. **ADR-5 — RAM-Only Split Diagnostics Drawer (`2026-09-21`, upgraded `2026-12-27` in `#26`):** Routes `-v` diagnostics through `verboseHub` (`verbose.go`) into a bottom Lipgloss drawer across session screens (zero alt-screen overwrite on interactive TTYs, zero disk logs, wiped on `/panic` & `Ctrl+C`, mirrors to `os.Stderr` only outside `p.Run()` or when stderr is redirected/piped).
 
 ---
 

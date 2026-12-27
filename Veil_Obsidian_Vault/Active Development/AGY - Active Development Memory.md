@@ -42,7 +42,24 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 1 day · 5 entries
+> [!example]- **Week 4** · 2 days · 6 entries
+> > [!abstract]- `2026-12-27` · **1 entry**
+> > > [!note]- `02:46` — Implemented `#26`: Split `-v` Diagnostics Drawer (Option 2)
+> > > - **Category:** Feature / TUI / Tor / Security
+> > > - **Summary:** Fixed `-v` output being overwritten by Bubble Tea's `AltScreen` spinner repaints by moving verbose logging into a thread-safe, bounded 500-line RAM-only `verboseHub` (`verbose.go`) feeding a bottom horizontal Split Diagnostics Drawer (`~30%` height, clamped `5`–`12` rows) across all 5 session screens (`StateLoading`, `StatePrompt`, `StateKeyMismatchWarning`, `StateChat`, `StateFatalError`). Added color-coded column-aligned log levels (`[INFO]` white, `[CIRCUIT]` yellow with compact 1-line hops, session-relevant filtering + 1-line background summary & per-session deduplication, `[DEBUG]` dim cyan, `[WARN]` bold red) with automatic 1-line blank padding between categories, separated explicit `/verbose on | off` (never closes on `/verbose on`; bare `/verbose` prints local usage), read-only `/circuit [all]`, and `Ctrl+L` (strictly hides/shows the drawer container when verbose is active without altering capture), added `Tab` focus-toggle + scroll (`Up`/`Down`/`PgUp`/`PgDn`/`End`), auto-refreshed Tor circuit snapshots on onion creation & session connect, sanitized `TX`/`RX` frame size telemetry with header cover-traffic counters (`cover TX:N RX:M`), `StateFatalError` view fix, and `/panic` + `Ctrl+C` RAM wipe.
+> > > - **Affected Files:**
+> > >   - `verbose.go` & `verbose_test.go` — Created `verboseHub` (atomic enable flag, structured 500-line `HH:MM:SS` ring buffer with `[INFO]`/`[CIRCUIT]`/`[DEBUG]`/`[WARN]` levels, circuit dedup set, single coalescing `p.Send` dispatcher, `!isatty` stderr mirror, `Wipe()`) and 7 unit test suites.
+> > >   - `framing.go` — Instrumented `SendFrame`/`ReadFrame` with `vHub.IncDummyTx/Rx`, sanitized `[DEBUG]` TX/RX size/MAC logs (zero plaintext/keys), and `[WARN]` tamper rejection logs.
+> > >   - `main.go` — Added drawer layout (`recalcLayout`), `formatVerboseEntries()` (per-level styling + 1-line category/circuit padding), `Ctrl+L` container toggle, `/verbose on | off`, `/circuit`, `Tab` focus-toggle & scroll, `renderVerboseDrawer` / `withVerboseDrawer`, `parseTorCircuitStatus` / `queryTorCircuitLines` / `fetchCircuitReportCmd`, `StateFatalError` view, `attachVerboseProgram`/`detachVerboseProgram`, and `Ctrl+C` wipe.
+> > >   - `panic.go` — Added `vHub.Wipe()` and drawer state reset to `wipeModelMemory()`.
+> > >   - `protocol_test.go` — Migrated `TestVerboseModeDoesNotLeakSessionKey` to atomic `setVerboseEnabled` / `vHub.Wipe()`.
+> > >   - `go.mod` — Promoted `github.com/mattn/go-isatty` from indirect to direct require.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test -v ./...` — Passed (all 31 test suites green).
+> > >   - `go build -o veil.exe .` & Linux cross-compile (`GOOS=linux GOARCH=amd64 go build ./...`) — Both passed (`exit 0`); `.\veil.exe --help` passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Strictly RAM-only diagnostic ring buffer wiped on `/panic` and `Ctrl+C`, zero raw secrets or chat plaintext logged. Experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Commit & push on approval, close GitHub `#26`, and perform live two-terminal `-v` & `Ctrl+L` manual test.
 > > [!abstract]- `2026-12-26` · **5 entries**
 > > > [!note]- `21:25` — Manual-Test Polish: Windows Clipboard/Win+V Wipe, Safe `.onion` Copy & Full `--shred` Fix
 > > > - **Category:** Security / Bug Fix / Feature / TUI

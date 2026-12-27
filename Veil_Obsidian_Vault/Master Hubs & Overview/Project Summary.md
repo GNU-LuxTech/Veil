@@ -80,7 +80,8 @@ Veil_App/
 ├── TRADEMARK.md                            # Veil name & logo trademark policy
 ├── Veil_Logo.png                           # Project logo asset
 ├── go.mod / go.sum                         # Go 1.26.5 module & dependency checksums
-├── main.go                                 # Entrypoint, Bubble Tea TUI, Tor daemon, handshake, -v diagnostics & P2P session engine
+├── main.go                                 # Entrypoint, Bubble Tea TUI, split diagnostics drawer, Tor daemon, handshake & P2P session engine
+├── verbose.go                              # Thread-safe RAM-only 500-line verbose hub, cover counters & TTY-aware stderr mirror
 ├── vault.go                                # KEK-DEK envelope vault (vault.key), HKDF subkeys, encrypted identity.key & wipeBytes
 ├── framing.go                              # Padded AEAD framing (512B / 32 KiB), directional sessionConn & jitter cover traffic
 ├── panic.go                                # /panic & F12 RAM/clipboard/Win+V wipe, Tor kill, scrollback clear & full --shred
@@ -89,6 +90,7 @@ Veil_App/
 ├── canary.go                               # Local TOFU canary.sha256 pinning, --canary-verify/--canary-update & tor.exe check
 ├── crypto.go                               # Argon2id KDF, directional HKDF-SHA256 session keys & NATO SAS generation (VEIL-SAS-v1)
 ├── contacts.go                             # Encrypted local contact book, atomic writes & Ed25519 key pinning (~/.veil/contacts.json)
+├── verbose_test.go                         # Unit tests for 500-line ring buffer, Ctrl+L/Tab drawer layout, framing hygiene & panic wipe
 ├── vault_test.go                           # Unit tests for vault.key, rewrap, identity rotation, legacy guard & passphrase UI flow
 ├── panic_test.go                           # Unit tests for RAM/clipboard wipe, Tor artifact + CWD shred & safe /copy commands
 ├── clipboard_windows_test.go               # Non-destructive Win32 format registration & WinRT IClipboardStatics2 activation tests
@@ -210,7 +212,7 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 > Phases 1–4 are complete as of `v1.0.0-Alpha.4`. Upcoming refinements and pre-`v1.0.0` release gates have no fixed phase number or schedule — they are subject to change as manual testing and development evolve.
 
 ### Active — Refinements & Polish (Evolving)
-- [ ] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `Ctrl+L` toggle) *(GitHub `#26`, Milestone `#6`)*
+- [x] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `Ctrl+L` toggle, `Tab` focus & scroll) *(completed `2026-12-27`, GitHub `#26`, Milestone `#6`)*
 - [ ] Manual-testing UX/TUI polish & incremental hardening
 
 ### Horizon — Road to `v1.0.0` (Unscheduled)

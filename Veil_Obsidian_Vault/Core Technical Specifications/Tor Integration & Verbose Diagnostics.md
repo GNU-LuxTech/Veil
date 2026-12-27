@@ -57,39 +57,38 @@ During the `2026-09-21` design discussion, the original idea was a `tracert`-sty
 
 ---
 
-## 3. Terminal & Forensic Safety Design
+## 3. Terminal & Forensic Safety Design (Upgraded `2026-12-27`, `#26`)
 
 | Constraint | Implementation |
 | :--- | :--- |
-| **Do not corrupt TUI (`AltScreen`)** | `vlog()` writes strictly to `os.Stderr`; Bubble Tea owns `os.Stdout`. |
-| **No extra disk artifacts** | Zero log files, no `log.SetOutput`, no `--log-verbose-to-file` side effects — stderr stream only. |
-| **Visual distinction** | `verboseStyle` = dim cyan (`lipgloss.Color("51")`, `Faint(true)`), prefixed with `[veil:v] `. |
-| **No raw secret dumps** | `shortHex(b, 8)` truncates values to 8 hex-encoded bytes; raw ECDH shared secret is never printed. |
-| **Opt-in only** | Disabled by default; `vlog()` returns immediately when `verboseMode == false`. |
+| **Do not corrupt TUI (`AltScreen`)** | `verboseHub` (`verbose.go`) routes `vlog()` into a thread-safe **500-line RAM ring buffer** and dispatches coalesced `verboseUpdateMsg` notifications via `p.Send(...)` into a bottom **Split Diagnostics Drawer** (`~30%` height, clamped `5`–`12` rows) across session screens (`StateLoading`, `StatePrompt`, `StateKeyMismatchWarning`, `StateChat`, `StateFatalError`). Mirrors to `os.Stderr` **only** outside `p.Run()` or when `os.Stderr` is redirected/piped (`!isatty`). |
+| **No extra disk artifacts** | Zero log files, no `--log-verbose-to-file` side effects — strictly RAM-only (`vHub.Wipe()` clears lines and cover counters on `/panic` / `F12` and `Ctrl+C`). |
+| **Visual distinction & focus** | Color-coded, column-aligned log levels inside a rounded Lipgloss drawer with automatic **1-line blank padding** between category transitions: `HH:MM:SS [INFO]` (white — lifecycle milestones), `[CIRCUIT]` (yellow — compact 1-line session-filtered Tor hops + 1-line background circuit summary, deduplicated per session), `[DEBUG]` (dim cyan — crypto/handshake/framing steps), and `[WARN]` (bold red — key mismatch & tamper alerts). Header displays `cover TX:N RX:M` without spamming log lines for `MsgTypeDummy`. `/verbose on` turns live diagnostics ON and opens the drawer (never closes it); `/verbose off` disables and closes; `/circuit` prints the compact filtered Tor snapshot in chat without altering verbose state (`/circuit all` lists every built circuit); `Ctrl+L` strictly hides/shows the drawer container while verbose is active (no-op when off); `Tab` switches focus in chat (purple border); `Up`/`Down`/`PgUp`/`PgDn` scroll; `End` resumes auto-tail. |
+| **No raw secret dumps** | `shortHex(b, 8)` truncates public keys only; raw ECDH secrets, HKDF session keys, passphrases, and chat message plaintext are never logged. |
+| **Live control & Tor snapshot** | Launching with `-v` opens the drawer immediately and queries Tor circuit hops on boot, onion creation, and session connect (with `PURPOSE` tags and explicit empty/error reporting); `/verbose on` enables capture & refreshes Tor hops; `/circuit` queries Tor read-only anytime. |
 | **Independent of `--quiet`** | `--quiet` suppresses only the ASCII splash screen; `-v` remains active whenever passed. |
 
 ---
 
-## 4. Instrumented Stages (`main.go`, Uncommitted)
+## 4. Instrumented Stages (`verbose.go`, `main.go`, `framing.go`)
 
 | Function | What `-v` Emits |
 | :--- | :--- |
-| `main()` | `verbose mode enabled — output to stderr only, nothing touches disk` |
-| `startTorCmd()` | Daemon start/ready, `GetInfo("address")`, `BUILT` circuit hop labels (`Guard (entry)`, `Middle`, `Exit/rend`), peer-circuit privacy note |
+| `main()` | `verbose mode enabled — RAM-only split diagnostics drawer (Ctrl+L hides, Tab scrolls)` |
+| `logTorCircuitInfo()` / `startTorCmd()` | Daemon start/ready, extracted `tor.exe` SHA-256 verification, `GetInfo("address")`, `BUILT` circuit hop labels (`Guard (entry)`, `Middle`, `Exit/rend`), peer-circuit privacy note (also triggered asynchronously on mid-session `Ctrl+L` / `/verbose` toggle-on) |
 | `createOnionCmd()` | v3 onion creation start, live `<id>.onion` confirmation, waiting on port `7777` |
 | `dialPeerCmd()` | Dial target over Tor SOCKS, TCP stream established, waiting for peer accept signal, session active |
-| `performHandshake()` | 8-step trace: X25519 keygen → Ed25519 sign → 128B exchange → sig verify (`VALID`) → ECDH derived (hidden) → SHA-256 session key prefix → XChaCha20-Poly1305 init (nonce `24` bytes) → SAS code, fingerprint, peer `.onion`, complete |
-
-*(Per-chat-message framing logs in `sendFrame` were intentionally omitted to avoid flooding stderr during live chats.)*
+| `performHandshake()` | 8-step trace: X25519 keygen → Ed25519 sign → 128B exchange → sig verify (`VALID`) → ECDH derived (hidden) → directional HKDF-SHA256 ciphers (hidden) → XChaCha20-Poly1305 init (nonce `24` bytes, padded framing) → SAS code, fingerprint, peer `.onion`, complete |
+| `framing.go` (`SendFrame` / `ReadFrame`) | Sanitized `TX`/`RX` chat & file-control payload/padded/wire sizes (`512B` → `554B` wire) and `Poly1305 MAC valid` / rejected checks; `MsgTypeDummy` increments `cover TX:N RX:M` counters in the drawer header (zero line spam, zero plaintext) |
+| Session lifecycle (`main.go`) | Vault create/unlock, identity rotation, safe `.onion` copy, SAS verification, key mismatch warning, accept/reject, and file transfer completion summaries |
 
 ---
 
 ## 5. Verification Status
 
-- **Build:** `go build -o veil.exe .` exited `0` (`2026-09-21`).
-- **Help text:** `.\veil.exe --help` lists `-v` under `FLAGS:`.
-- **Git state:** Uncommitted working-tree change in `Veil_App/main.go`.
-- **Pending:** Live runtime verification of `.\veil.exe -v --listen` and `.\veil.exe -v --connect <address>.onion` (confirm stderr formatting and circuit parsing against live Tor bootstrap).
+- **Automated tests (`2026-12-27`, `#26`):** `go vet ./...`, `go test -v ./...` (`verbose_test.go` + `TestVerboseModeDoesNotLeakSessionKey`), Windows `go build -o veil.exe .`, and Linux cross-compile all pass.
+- **Help text:** `.\veil.exe --help` documents `-v`, `Ctrl+L`, and `/verbose`.
+- **Manual verification:** Ready for live two-terminal `.\veil.exe -v --listen` and mid-session `Ctrl+L` toggle testing.
 
 ---
 

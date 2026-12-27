@@ -194,7 +194,7 @@ Or skip straight past the menu with flags — handy for muscle memory or scripti
 .\veil.exe --canary-verify                # verify veil.exe & tor.exe against canary.sha256
 .\veil.exe --canary-update                # re-pin canary.sha256 after verifying an upgrade
 .\veil.exe --quiet                        # skip the splash screen
-.\veil.exe -v --listen                    # verbose diagnostic mode (stderr only, crypto & Tor circuit steps)
+.\veil.exe -v --listen                    # open split diagnostics drawer on launch (RAM-only; Ctrl+L hides/shows)
 .\veil.exe --help                         # full flag & command reference
 ```
 
@@ -233,6 +233,8 @@ Address matching catches a mismatched `.onion` address automatically, but for a 
 | *(type and hit Enter)* | Send an encrypted message |
 | `/help` | Show the in-session command list |
 | `/sas`, `/verify` | Show the NATO SAS code & fingerprint for manual identity verification |
+| `/verbose on \| off` | Turn live verbose diagnostics on or off (`Ctrl+L` strictly hides/shows the drawer container while active; `Tab` focuses drawer to scroll) |
+| `/circuit [all]` | Print a compact read-only snapshot of your active Tor session circuit hops (`all` lists every built Tor circuit) without changing verbose state |
 | `/copy` | Copy your `.onion` address safely (excluded from Windows `Win+V` & Cloud Clipboard) |
 | `/copy peer` | Copy the active peer's `.onion` address safely (excluded from Windows `Win+V` & Cloud Clipboard) |
 | `/add <nickname>` | Save the current peer to your local contacts |
@@ -326,7 +328,7 @@ Veil is a work in progress, built as a hands-on way to learn Go alongside the pr
 - [x] Styled custom `--help` output
 - [x] SAS (Short Authentication String) manual identity verification (`/sas`, `/verify`)
 - [x] Trust-on-first-use key pinning with mismatch warning
-- [x] `-v` verbose diagnostic mode — prints handshake/encryption steps and your own Tor circuit hops (via `bine` control port) to stderr; RAM-only, never written to a log file *(live runtime test pending)*
+- [x] `-v` Split Diagnostics Drawer (`/verbose on \| off` explicit live control, `/circuit` read-only Tor hop snapshot, `Ctrl+L` container hide/show, `Tab` focus & scrolling, RAM-only 500-line ring buffer wiped on `/panic`, sanitized TX/RX frame metadata & cover-traffic counters, Tor circuit hops via `bine` control port; mirrors to stderr only when non-TTY/redirected)
 - [x] KEK-DEK envelope vault (`vault.key`) with HKDF-SHA256 subkeys encrypting both `identity.key` and `contacts.json` at rest
 - [x] `--change-passphrase` CLI flag and Main Menu flow (re-wraps `vault.key` atomically without rewriting identity or contacts)
 - [x] Automated Go unit tests and GitHub Actions CI/CD + Draft Release pipeline (`SHA256SUMS`)
@@ -338,7 +340,7 @@ Veil is a work in progress, built as a hands-on way to learn Go alongside the pr
 
 **Active Refinements (Evolving):**
 
-- [ ] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `Ctrl+L` toggle)
+- [x] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `Ctrl+L` toggle)
 - [ ] Ongoing manual-testing UX & TUI polish
 
 **Horizon — Road to `v1.0.0` (Unscheduled, Subject to Change):**
