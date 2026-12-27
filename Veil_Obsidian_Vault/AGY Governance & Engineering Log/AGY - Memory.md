@@ -35,8 +35,19 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 3 days · 12 entries
-> > [!abstract]- `2026-12-27` · **1 entry**
+> [!example]- **Week 4** · 3 days · 13 entries
+> > [!abstract]- `2026-12-27` · **2 entries**
+> > > [!note]- `18:32` — Added Rule 11 (GitHub Issue & Veil Roadmap Tracking) & Opened Issue `#31`
+> > > - **Category:** Governance / Project Tracking
+> > > - **Summary:** Created GitHub Issue `#31` (`[Refinement] Interactive standby splash screen with pulsing prompt, bottom footer & burner badge`, label `tui`, Milestone `#6` `Refinements & Polish`), linked it to GitHub Project v2 `#6` (`Veil Roadmap`) with Status `In Progress`, added **Rule 11** to [[AGY - Instructions]] standardizing GitHub issue/milestone/board tracking for all substantive tasks, synced `Rules 1–11` references in [[Project Summary]], and linked `#31` in [[AGY - Active Development Memory]].
+> > > - **Affected Notes / Files:**
+> > >   - GitHub `GNU-LuxTech/Veil` — Created `#31` under Milestone `#6` (`Refinements & Polish`) with label `tui` and added it to Project v2 `#6` (`Veil Roadmap`, Status `In Progress`).
+> > >   - `AGY Governance & Engineering Log/AGY - Instructions.md` — Added Rule 11 (`GitHub Issue & Veil Roadmap Tracking`).
+> > >   - `Master Hubs & Overview/Project Summary.md` — Updated `AGY - Instructions.md` references from `Rules 1–10` to `Rules 1–11`.
+> > >   - `Active Development/AGY - Active Development Memory.md` — Cross-referenced `#31` and `Closes #31` in the `18:26` standby splash entry.
+> > >   - `AGY Governance & Engineering Log/AGY - Memory.md` — Logged this governance update and incremented Week 4 (`3 days · 13 entries`) and `2026-12-27` (`2 entries`) counters.
+> > > - **Verification:** Verified `#31` URL, `tui` label, Milestone `#6`, Project `#6` Status `In Progress`, zero broken WikiLinks, accurate Week/Day counters, and zero mutating Git commands run.
+> > > - **Follow-Ups:** Commit & push `#31` + governance docs on approval, then mark `#31` `Done` / closed.
 > > > [!note]- `02:25` — Realigned Roadmap to Layout A (Phases 1–4 Complete + Unnumbered Future Tracks)
 > > > - **Category:** Governance / Documentation / Roadmap
 > > > - **Summary:** Realigned GitHub (`GNU-LuxTech/Veil`), `Veil_Website`, root/vault `README.md`, and [[Project Summary]] to **Layout A**: closed Milestone `#4` (`Phase 4`) so Phases 1–4 are complete as of `v1.0.0-Alpha.4`, renamed Milestone `#5` to `Horizon — Road to v1.0.0` (holding `#23` Audit, `#24` Multi-platform, `#25` `v1.0.0`), created living Milestone `#6` (`Refinements & Polish`) with `#26` (Option 2 Split `-v` diagnostics drawer, added to Project `#6`), and updated the website roadmap grid to 3×2 (6 cards) with explicit unscheduled / subject-to-change phrasing.

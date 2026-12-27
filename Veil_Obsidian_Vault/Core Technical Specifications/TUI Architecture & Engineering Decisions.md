@@ -20,7 +20,7 @@ All 13 states defined in `internal/tui/` (split cleanly across `styles.go`, `mod
 
 | State | Purpose |
 | :--- | :--- |
-| `StateSplash` | Hardcoded 6-line ASCII `"VEIL"` banner (`#6124DF` bold + italic subtitle `"Ephemeral • Encrypted • Untraced"`), centered via `lipgloss.Place`, shown for `750ms` (`splashTickMsg`) before transitioning to `m.nextState`. |
+| `StateSplash` | Frameless 6-line ASCII `"VEIL"` banner (`#6124DF` bold + italic subtitle `"Ephemeral • Encrypted • Untraced"`), optional `--burner-mode` pill (`BURNER MODE · RAM-ONLY`), subtly pulsing (`700ms` `splashPulseTickMsg`) `"Press any key to start"` standby prompt, and a quiet bottom-pinned GPLv3 footer (`LicenseFooterLine`). Any non-global key consumes the press cleanly and transitions to `m.nextState`. |
 | `StateCreatePassphrase` | First-run master passphrase creation with confirm step; generates Ed25519 keypair, encrypts with Argon2id + XChaCha20-Poly1305, writes `~/.veil/identity.key` (`0600`). |
 | `StateEnterPassphrase` | Unlocks existing `~/.veil/identity.key` into RAM (`m.myIdentity`). |
 | `StateChangePassphrase` | Implemented in M2 (`783da26`): 3-step current/new/confirm passphrase flow via `--change-passphrase` or Main Menu item (hidden in `--burner-mode`). Atomically re-wraps `vault.key` without rewriting identity or contacts. |
@@ -43,7 +43,7 @@ All 13 states defined in `internal/tui/` (split cleanly across `styles.go`, `mod
 | `--burner-mode` | Generates a random RAM-only Ed25519 keypair, skips `identity.key` read/write and passphrase screens. |
 | `--auto-accept` | Auto-accepts incoming connections and file offers from **saved contacts only** (`m.peerNick != ""`). |
 | `--quiet` | Suppresses `StateSplash` on interactive launches. |
-| `--change-passphrase` | Routes to `StateChangePassphrase` to re-wrap `vault.key` atomically. |
+| `--change-passphrase` | Fast-tracks directly to `StateChangePassphrase` (skips splash & main menu) to re-wrap `vault.key` atomically. |
 | `-v` | Opens the bottom Split Diagnostics Drawer on launch (RAM-only 500-line ring buffer via `internal/diag`; `Ctrl+L` hides/shows drawer while active, `/verbose on \| off` controls live mode). Independent of `--quiet`. |
 | `--license` | Prints the GNU GPLv3 notice, redistribution conditions, §15–16 warranty disclaimer, and `contact@gnuluxtech.com`, then exits. |
 | `--warranty` | Prints the GPLv3 §15–16 Disclaimer of Warranty and Limitation of Liability, then exits. |
@@ -52,11 +52,12 @@ All 13 states defined in `internal/tui/` (split cleanly across `styles.go`, `mod
 
 ---
 
-## 2. Splash Screen Design (`a80602f`)
+## 2. Splash Screen Design (`a80602f`, upgraded `2026-12-27`)
 
-- **Why inside Bubble Tea:** Rather than calling `fmt.Println` before `tea.NewProgram`, rendering the ASCII banner as `StateSplash` keeps it inside the exact same Lipgloss/Bubble Tea rendering pipeline.
-- **Where shown:** Plain interactive launch (`!quietFlag && !listenFlag && connectFlag == ""`) for `750ms`.
-- **Where skipped:** Automatically skipped on `--listen` / `--connect` (script/session-friendly) and suppressible outright via `--quiet`.
+- **Why inside Bubble Tea:** Rather than calling `fmt.Println` before `tea.NewProgram`, rendering the ASCII banner as `StateSplash` keeps it inside the exact same Lipgloss/Bubble Tea rendering pipeline with exact terminal row budgeting.
+- **Standby behavior & visual layout:** Remains cleanly frameless on standby with a `700ms` pulsing `"Press any key to start"` prompt (`splashPulseTickMsg`), an optional `BURNER MODE · RAM-ONLY` badge when launched with `--burner-mode`, and a quiet bottom-pinned `LicenseFooterLine` footer. Any non-global `tea.KeyMsg` is consumed cleanly on `StateSplash` (preventing accidental leaks into passphrase inputs or menu activation) and advances to `m.nextState`, while `Ctrl+C` and `F12` continue to quit/panic globally.
+- **Where shown:** Interactive launches (`shouldShowSplash(cfg)`: plain `.\veil.exe`, double-clicked `.exe`, `--burner-mode`, `-v`, `--auto-accept`).
+- **Where skipped:** Automatically skipped on targeted CLI modes (`--listen`, `--connect`, `--change-passphrase`) and suppressible outright via `--quiet`.
 
 ---
 

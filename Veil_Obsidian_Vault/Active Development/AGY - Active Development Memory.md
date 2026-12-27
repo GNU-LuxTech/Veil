@@ -42,8 +42,24 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 10 entries
-> > [!abstract]- `2026-12-27` · **5 entries**
+> [!example]- **Week 4** · 2 days · 11 entries
+> > [!abstract]- `2026-12-27` · **6 entries**
+> > > [!note]- `18:26` — Implemented `#31`: Interactive Standby Splash Screen with Pulsing Prompt, Bottom Footer & Burner Badge
+> > > - **Category:** TUI / Feature
+> > > - **Summary:** Replaced the brief `750ms` auto-dismissing splash timer with a clean, frameless interactive standby screen showing a `700ms` pulsing `"Press any key to start"` prompt, a quiet bottom-pinned GPLv3 footer (`LicenseFooterLine`), and an optional `BURNER MODE · RAM-ONLY` badge under `--burner-mode`. Added `shouldShowSplash(cfg)` so `--change-passphrase` also bypasses `StateSplash` alongside `--quiet`, `--listen`, and `--connect`, and ensured the dismiss `tea.KeyMsg` is cleanly consumed on `StateSplash` without leaking into passphrase inputs or Main Menu actions while preserving global `Ctrl+C` and `F12`.
+> > > - **Affected Files:**
+> > >   - `internal/tui/styles.go` — Added `splashLogoStyle`, `splashSubtitleStyle`, `splashBurnerBadgeStyle`, `splashPromptBrightStyle`, and `splashPromptDimStyle`.
+> > >   - `internal/tui/model.go` — Replaced `splashTickMsg` with `splashPulseTickMsg` (`700ms`), added `splashPulseOn`, `splashPulseCmd()`, `shouldShowSplash(cfg)` (bypassing `--change-passphrase`), defaulted `nextState: StateMainMenu`, and initialized `burnerMode: burner` in `initialModel`.
+> > >   - `internal/tui/update.go` — Toggled pulse brightness on `splashPulseTickMsg` while on `StateSplash` (stopping ticks once exited) and added `case StateSplash:` consuming any non-global `tea.KeyMsg` cleanly before transitioning to `m.nextState`.
+> > >   - `internal/tui/view.go` — Added `renderSplash()` with exact row budgeting, clean/frameless layout, pulsing prompt, conditional `BURNER MODE · RAM-ONLY` badge, and bottom-pinned `LicenseFooterLine`.
+> > >   - `internal/tui/splash_test.go` — Added unit tests covering CLI flag routing (`shouldShowSplash`), standby pulse cycling, clean key consumption (rune, `Enter`, `Ctrl+C`, resize), exact row budgets (`80×24`, `100×28`, `120×34`), frameless check, burner badge, and bottom-pinned footer placement.
+> > >   - `Veil_Obsidian_Vault/Core Technical Specifications/TUI Architecture & Engineering Decisions.md` — Synced `StateSplash`, `--change-passphrase`, and Section 2 splash screen spec.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test -v ./...` — Passed across all 8 internal packages including new `splash_test.go`.
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux cross-compile (`GOOS=linux GOARCH=amd64 go build ./cmd/veil`) — Both passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Presentation & startup UX only; GPLv3 no-warranty footer remains prominently bottom-pinned on `StateSplash`; zero changes to cryptography, Tor behavior, or experimental/unaudited disclaimer.
+> > > - **Follow-Ups:** Live-test `.\veil.exe` and `.\veil.exe --burner-mode` (plus double-clicking `veil.exe`), then commit & push when ready (`Closes #31`).
 > > > [!note]- `07:22` — Implemented `#30`: Voluntary Support Veil Section (`StateSupport`, `/support`, `--support`, `FUNDING.yml` & `Veil_Website`)
 > > > - **Category:** Feature / TUI / Docs
 > > > - **Summary:** Added a tasteful, zero-nag **Support Veil** section across `Veil_App` and `Veil_Website` wiring GitHub Sponsors (`https://github.com/sponsors/GNU-LuxTech`, 0% personal fee), Monero (`XMR` subaddress), Bitcoin (`BTC` Native SegWit), and Bitcoin Lightning (`gnuluxtech@cake.cash`). Added `.github/FUNDING.yml`, `internal/tui/support.go`, Main Menu `Support Veil` → framed scrollable `StateSupport` viewer with `[1]`–`[4]` Win+V-excluded safe copy hotkeys, local in-chat `/support`, and `--support` CLI flag. Added a matching dark-purple `#support` section on `Veil_Website/Website/index.html` + `style.css` (zero-inline CSP, reusing `data-copy` buttons) and synced the website's `go build -o veil.exe ./cmd/veil` snippet from `#28`.

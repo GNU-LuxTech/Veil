@@ -215,3 +215,14 @@ Use self-contained interactive HTML/SVG artifacts (via the `generative_ui` workf
 4. **Design Standard & Optional Reference Template:** Match the layout density, interactivity, SVG clarity, and semantic CSS variable conventions defined in the `generative_ui` skill; if a Veil reference template is persisted later under `Veil_Obsidian_Vault/AGY Governance & Engineering Log/Examples/`, treat it strictly as AGY's reusable reference template rather than a standalone browser page.
 
 ---
+
+### 11. GitHub Issue & Veil Roadmap Tracking
+*Active · `added -> 2026-12-27 18:32 by Mattia`*
+
+Keep `GNU-LuxTech/Veil` GitHub Issues, Milestones, and Project v2 **`#6` (`Veil Roadmap`)** synchronized with every substantive code or specification task:
+
+1. **Issue Creation & Naming:** Before or alongside implementing any new feature, TUI/UX refinement, refactor, bug fix, compliance update, or security task on `GNU-LuxTech/Veil`, ensure a matching GitHub Issue exists (create one via `gh issue create` if none exists yet) using a concise bracketed prefix (`[Refinement]`, `[Feature]`, `[Fix]`, `[Refactor]`, `[Compliance]`, `[Security]`, or `[Horizon]`) and accurate repository labels (`tui`, `tor`, `security`, `documentation`, `ci/cd`, `release`, etc.). Skip issue creation for trivial typo fixes or purely administrative log updates.
+2. **Milestone & Project Board Linking:** Assign the issue to the appropriate milestone — defaulting to **`Refinements & Polish`** (`#6`, zero due dates) for incremental improvements and fixes, or **`Horizon — Road to v1.0.0`** (`#5`) for pre-`v1.0.0` release gates — and add it to GitHub Project v2 **`#6` (`Veil Roadmap`)** under owner `GNU-LuxTech` with Status set to **`In Progress`** while actively being worked or tested.
+3. **Cross-Referencing & Closure:** Link the real issue number (`#<N>`) in the matching [[AGY - Active Development Memory]] (or [[AGY - Memory]]) entry and include `Closes #<N>` in the proposed Conventional Commit message (per Rule 8). Once committed and pushed (or confirmed complete), close the issue and ensure its `Veil Roadmap` status is **`Done`**.
+
+---
