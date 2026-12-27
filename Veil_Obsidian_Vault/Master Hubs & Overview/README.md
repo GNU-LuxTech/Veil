@@ -255,7 +255,8 @@ Address matching catches a mismatched `.onion` address automatically, but for a 
 | `/reject` | Reject an incoming file offer |
 | `/panic` (`F12`) | Emergency RAM wipe (best-effort), clear clipboard & unpinned `Win+V` history (Windows), kill Tor, clear scrollback & exit (preserves encrypted `~/.veil/`) |
 | `/panic --shred` | Emergency wipe **plus** shred vault/contacts/canary/Tor logs & state and delete `~/.veil/` (keep `veil.exe` outside `~/.veil/` so the folder itself can be removed on Windows) |
-| `Esc` / `Ctrl+C` | Cleanly close the session and shut down Tor |
+| `Tab` / `Shift+Tab` | Cycle focus across framed boxes (`Input → Chat → Diagnostics`; `Esc` returns to `Input`, `Up`/`Down`/`PgUp`/`PgDn`/`End` scroll focused box) |
+| `Esc` / `Ctrl+C` | Return to `Input` when a scroll pane is focused; `Ctrl+C` cleanly closes the session and shuts down Tor |
 
 Once you've saved someone with `/add` (or verified them with `/sas`), their nickname shows up automatically the next time they connect — no need to add them again.
 
@@ -351,7 +352,8 @@ Veil is a work in progress, built as a hands-on way to learn Go alongside the pr
 
 **Active Refinements (Evolving):**
 
-- [x] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `Ctrl+L` toggle)
+- [x] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `/verbose on | off`, `/circuit [all]`, `Ctrl+L` hide/show)
+- [x] Framed 3-box TUI session layout with 3-pane `Tab` focus cycle (`Input → Chat → Diagnostics`)
 - [ ] Ongoing manual-testing UX & TUI polish
 
 **Horizon — Road to `v1.0.0` (Unscheduled, Subject to Change):**

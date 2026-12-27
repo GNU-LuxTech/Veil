@@ -91,6 +91,7 @@ Veil_App/
 ├── crypto.go                               # Argon2id KDF, directional HKDF-SHA256 session keys & NATO SAS generation (VEIL-SAS-v1)
 ├── contacts.go                             # Encrypted local contact book, atomic writes & Ed25519 key pinning (~/.veil/contacts.json)
 ├── verbose_test.go                         # Unit tests for 500-line ring buffer, Ctrl+L/Tab drawer layout, framing hygiene & panic wipe
+├── tui_layout_test.go                      # Unit tests for framed 3-box layout, exact row budget & 3-pane Tab focus cycle
 ├── vault_test.go                           # Unit tests for vault.key, rewrap, identity rotation, legacy guard & passphrase UI flow
 ├── panic_test.go                           # Unit tests for RAM/clipboard wipe, Tor artifact + CWD shred & safe /copy commands
 ├── clipboard_windows_test.go               # Non-destructive Win32 format registration & WinRT IClipboardStatics2 activation tests
@@ -212,7 +213,8 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 > Phases 1–4 are complete as of `v1.0.0-Alpha.4`. Upcoming refinements and pre-`v1.0.0` release gates have no fixed phase number or schedule — they are subject to change as manual testing and development evolve.
 
 ### Active — Refinements & Polish (Evolving)
-- [x] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `Ctrl+L` toggle, `Tab` focus & scroll) *(completed `2026-12-27`, GitHub `#26`, Milestone `#6`)*
+- [x] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `/verbose on | off`, `/circuit [all]`, `Ctrl+L` hide/show) *(completed `2026-12-27`, GitHub `#26`, Milestone `#6`)*
+- [x] Framed 3-box TUI session layout & 3-pane `Tab` focus cycle (`Input → Chat → Diagnostics`) *(completed `2026-12-27`, GitHub `#27`, Milestone `#6`)*
 - [ ] Manual-testing UX/TUI polish & incremental hardening
 
 ### Horizon — Road to `v1.0.0` (Unscheduled)

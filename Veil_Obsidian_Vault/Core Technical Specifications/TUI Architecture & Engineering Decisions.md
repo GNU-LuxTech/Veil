@@ -29,8 +29,8 @@ All 11 states defined in `main.go`:
 | `StateLoading` | Spinner + status text while bootstrapping Tor, creating the onion service, or dialing/handshaking a peer. On host wait (`m.isServer && m.onion != nil`), pressing `c` safely copies the `.onion` address with Windows anti-history & anti-cloud clipboard flags. |
 | `StatePrompt` | Listener acceptance gate (`INCOMING CONNECTION FROM: <peer> — Accept? [y/n]`). Sends `0x01` on `y`, `0x00` on `n`/`Esc`. |
 | `StateKeyMismatchWarning` | Hard security warning when a peer's Ed25519 public key differs from the pinned `PubKey` in `contacts.json`. Defaults to abort (`[y/N]`). |
-| `StateChat` | Header (`Veil \| <peer>` with `[✓ VERIFIED]` or `(unverified)` badge), scrollable `viewport`, `textarea` input (`4096` char limit), file-transfer progress bar, and interactive SAS modal overlay (`showSASModal` / `sasPromptSaveContact`). |
-| `StateFatalError` | Displays error context and message; `Esc` closes Tor and returns to `StateMainMenu`. |
+| `StateChat` | Framed 3-box Lipgloss layout (`#27`): top Chat Box (`#4A3A7A` passive / `#6124DF` focused) with internal `Veil` + peer header, subtle `───` divider, right-aligned `[/help] [F12] panic` hint, and soft-wrapped scrollable `viewport` (`chatAutoTail`); compact 3-row middle Input Box (`> ` prompt, `1` inner line); optional bottom Diagnostics Box. `Tab`/`Shift+Tab` cycles `Input → Chat → Diagnostics` (`Esc` returns to `Input`). Interactive SAS modal overlays centered on top. |
+| `StateFatalError` | Red-bordered (`196`) framed session box displaying fatal error details above the optional Diagnostics drawer; `Esc` closes Tor and returns to `StateMainMenu`. |
 
 ### Hybrid CLI Flag Routing (`main.go:main`)
 

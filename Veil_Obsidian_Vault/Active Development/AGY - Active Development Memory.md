@@ -42,8 +42,21 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 6 entries
-> > [!abstract]- `2026-12-27` · **1 entry**
+> [!example]- **Week 4** · 2 days · 7 entries
+> > [!abstract]- `2026-12-27` · **2 entries**
+> > > [!note]- `04:28` — Implemented `#27`: Framed 3-Box TUI Layout & 3-Pane `Tab` Focus Cycle
+> > > - **Category:** Feature / TUI / Refactor
+> > > - **Summary:** Upgraded all 5 session screens (`StateLoading`, `StatePrompt`, `StateKeyMismatchWarning`, `StateFatalError`, `StateChat`) to cohesive, edge-to-edge rounded Lipgloss containers with exact terminal row-budgeting (`chatOuterH + inputOuterH(3) + drawerOuterH == windowHeight`). Replaced unframed chat + 3-row textarea with a framed Chat Box (internal `Veil` + `shortOnion()` peer header, `───` divider, right-aligned `[/help] [F12] panic` hint, soft-wrapped `refreshChatViewport()` with `chatAutoTail`), a sleek 3-row Input Box (`> ` prompt), and a full 3-pane `Tab`/`Shift+Tab` focus cycle (`FocusInput → FocusChat → FocusDiagnostics`, `Esc` returns to `FocusInput`) with Veil Purple (`#6124DF`) active border, `#4A3A7A` passive Chat/Loading border, gray (`241`) unfocused border, and red (`196`) alert border on KeyMismatch/FatalError.
+> > > - **Affected Files:**
+> > >   - `main.go` — Added `chatFocus` enum, `enterChatReset`, `setChatFocus`, `cycleChatFocus`, `handleChatScroll`, `refreshChatViewport`, `shortOnion`, `renderBoxHeader`, `renderChatBox`, `renderInputBox`, `renderSessionBox`, exact row-budget `recalcLayout()`, and updated `View()` for all 5 session states.
+> > >   - `panic.go` — Reset `chatFocus` and `chatAutoTail` inside `wipeModelMemory()`.
+> > >   - `tui_layout_test.go` & `verbose_test.go` — Added 3 new test suites verifying 3-pane `Tab`/`Shift+Tab`/`Esc` cycle, Chat Box scrolling + `PAUSED` badge, and exact terminal row counts across all 5 session screens at `80×24` & `120×34`.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test -v ./...` — Passed (`1.527s`, all 34 test suites green).
+> > >   - `go build -o veil.exe .` & Linux cross-compile (`GOOS=linux GOARCH=amd64 go build ./...`) — Both passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Presentation & UX layout change only; cryptography, Tor routing, and experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Live manual test, then commit & push (`Closes #27`).
 > > > [!note]- `02:46` — Implemented `#26`: Split `-v` Diagnostics Drawer (Option 2)
 > > > - **Category:** Feature / TUI / Tor / Security
 > > > - **Summary:** Fixed `-v` output being overwritten by Bubble Tea's `AltScreen` spinner repaints by moving verbose logging into a thread-safe, bounded 500-line RAM-only `verboseHub` (`verbose.go`) feeding a bottom horizontal Split Diagnostics Drawer (`~30%` height, clamped `5`–`12` rows) across all 5 session screens (`StateLoading`, `StatePrompt`, `StateKeyMismatchWarning`, `StateChat`, `StateFatalError`). Added color-coded column-aligned log levels (`[INFO]` white, `[CIRCUIT]` yellow with compact 1-line hops, session-relevant filtering + 1-line background summary & per-session deduplication, `[DEBUG]` dim cyan, `[WARN]` bold red) with automatic 1-line blank padding between categories, separated explicit `/verbose on | off` (never closes on `/verbose on`; bare `/verbose` prints local usage), read-only `/circuit [all]`, and `Ctrl+L` (strictly hides/shows the drawer container when verbose is active without altering capture), added `Tab` focus-toggle + scroll (`Up`/`Down`/`PgUp`/`PgDn`/`End`), auto-refreshed Tor circuit snapshots on onion creation & session connect, sanitized `TX`/`RX` frame size telemetry with header cover-traffic counters (`cover TX:N RX:M`), `StateFatalError` view fix, and `/panic` + `Ctrl+C` RAM wipe.
