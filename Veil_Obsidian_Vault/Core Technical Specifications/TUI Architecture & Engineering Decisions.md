@@ -16,16 +16,17 @@ Veil uses a **hybrid CLI/TUI** built on Charm's Bubble Tea (`v1.3.10`), Bubbles 
 
 ## 1. Bubble Tea State Machine (`internal/tui/model.go:AppState`)
 
-All 13 states defined in `internal/tui/` (split cleanly across `styles.go`, `model.go`, `update.go`, `chat.go`, `layout.go`, `view.go`, `commands.go`, `legal.go`, `support.go`, and `panic.go` in `#28`–`#30`):
+All 14 states defined in `internal/tui/` (split cleanly across `styles.go`, `model.go`, `update.go`, `chat.go`, `layout.go`, `view.go`, `commands.go`, `legal.go`, `support.go`, and `panic.go` in `#28`–`#36`):
 
 | State | Purpose |
 | :--- | :--- |
 | `StateSplash` | Frameless 6-line ASCII `"VEIL"` banner (`#6124DF` bold + italic subtitle `"Ephemeral • Encrypted • Untraced"`), optional `--burner-mode` pill (`BURNER MODE · RAM-ONLY`), subtly pulsing (`700ms` `splashPulseTickMsg`) `"Press any key to start"` standby prompt, and a quiet bottom-pinned GPLv3 footer (`LicenseFooterLine`). Any non-global key consumes the press cleanly and transitions to `m.nextState`. |
-| `StateCreatePassphrase` | Centered Veil Purple (`#6124DF`) `Create Vault` card (`Step 1/2` → `Step 2/2`) with nested masked input box and bottom-pinned GPLv3 footer; generates Ed25519 keypair, encrypts with Argon2id + XChaCha20-Poly1305 (`vault.key` + `identity.key`). |
-| `StateEnterPassphrase` | Centered Veil Purple `Unlock Vault` card with nested masked input box, inline error feedback, and bottom-pinned GPLv3 footer; unlocks existing `~/.veil/vault.key` + `identity.key` into RAM (`m.myIdentity`). |
+| `StateCreatePassphrase` | Centered Veil Purple (`#6124DF`) `Create Vault` card (`Step 1/2` → `Step 2/2`) with nested masked input box, `[Ctrl+B]` Burner Mode bypass (`#36`), and bottom-pinned GPLv3 footer; generates Ed25519 keypair, encrypts with Argon2id + XChaCha20-Poly1305 (`vault.key` + `identity.key`). |
+| `StateEnterPassphrase` | Centered Veil Purple `Unlock Vault` card with nested masked input box, `[Ctrl+B]` Burner Mode bypass (`#36`), inline error feedback, and bottom-pinned GPLv3 footer; unlocks existing `~/.veil/vault.key` + `identity.key` into RAM (`m.myIdentity` + `m.vaultIdentity`). |
 | `StateChangePassphrase` | Implemented in M2 (`783da26`), centered in `#32`: 3-step `Change Passphrase` card (`Step 1/3`–`3/3`) via `--change-passphrase` or Main Menu (hidden in `--burner-mode`). Atomically re-wraps `vault.key` without rewriting identity or contacts. |
 | `StateMainMenu` | Centered Veil Purple `Main Menu` card (`BURNER` badge in `--burner-mode`, compact single-line Veil-styled list, bottom-pinned GPLv3 footer): **Host a Chat**, **Join a Chat**, **Change Master Passphrase**, **License**, and **Support Veil**. |
 | `StateInputAddress` | Centered Veil Purple `Join a Chat` card (`~68` cols) containing nested `Saved Contacts` list (bounded height, `shortOnion()` descriptions) and `.onion` address input box toggled via `Tab` (`#6124DF` active vs `241` dim), plus a centered `Save Contact` overlay on `Ctrl+S`. |
+| `StateSessionOptions` | Centered Veil Purple pre-launch modal (`#36`) shown on **Host** (`Main Menu → Session Options → Host`) and after picking a target on **Join** (`Main Menu → Join → Session Options → Connect`). Lets interactive/double-click users toggle `[ ] Verbose (-v)`, `[ ] Auto-Accept`, and `[ ] Burner` (throwaway RAM-only session keypair; locked ON if already in global burner mode) with `←/→`, `Space`, `Enter`, `Esc`, and a dynamic helper hint. |
 | `StateLoading` | Spinner + status text while bootstrapping Tor, creating the onion service, or dialing/handshaking a peer. On host wait (`m.isServer && m.onion != nil`), pressing `c` safely copies the `.onion` address with Windows anti-history & anti-cloud clipboard flags. |
 | `StatePrompt` | Listener acceptance gate (`INCOMING CONNECTION FROM: <peer> — Accept? [y/n]`). Sends `0x01` on `y`, `0x00` on `n`/`Esc`. |
 | `StateKeyMismatchWarning` | Hard security warning when a peer's Ed25519 public key differs from the pinned `PubKey` in `contacts.json`. Defaults to abort (`[y/N]`). |

@@ -42,8 +42,23 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 3 days · 15 entries
-> > [!abstract]- `2026-12-28` · **1 entry**
+> [!example]- **Week 4** · 3 days · 16 entries
+> > [!abstract]- `2026-12-28` · **2 entries**
+> > > [!note]- `00:52` — Implemented `#36`: Interactive Host/Join Session Options Modal (`-v`, `Auto-Accept`, `Burner`) & Passphrase `[Ctrl+B]` Burner Mode
+> > > - **Category:** Feature / TUI / UX
+> > > - **Summary:** Added a centered Veil Purple pre-launch `StateSessionOptions` modal shown on **Host** (`Main Menu → Session Options → Host`) and after selecting a target on **Join** (`Main Menu → Join → Session Options → Connect`, displaying target contact/`.onion`), letting double-click and interactive users toggle `[ ] Verbose (-v)`, `[ ] Auto-Accept`, and `[ ] Burner` (per-session throwaway RAM-only Ed25519 keypair preserving `m.vaultIdentity` and zeroing it on return/panic/`Ctrl+C`) via `←/→`, `Space`, `Enter`, and `Esc` with dynamic helper hints. Also added `[Ctrl+B]` Burner Mode directly on `StateCreatePassphrase` and `StateEnterPassphrase` to skip creating/unlocking a vault with zero vault disk I/O.
+> > > - **Affected Files:**
+> > >   - `internal/tui/styles.go` — Added `optSelectedStyle`, `optCheckedStyle`, `optUncheckedStyle`, and `optLockedStyle`.
+> > >   - `internal/tui/model.go`, `layout.go`, `view.go` — Added `StateSessionOptions` (14th state), `vaultIdentity`, `sessionBurner`, `optCursor`/`optVerbose`/`optAutoAccept`/`optBurner`, `buildMainMenuList()`, `renderSessionOptionsCard()`, and `[Ctrl+B] burner` passphrase hints.
+> > >   - `internal/tui/update.go`, `chat.go`, `panic.go` — Wired `activateBurnerFromPassphrase()`, `openSessionOptions()`, `toggleCurrentSessionOption()`, `launchSessionWithOptions()`, `restoreVaultIdentity()`, `isActiveBurner()` / `activeVaultKey()` for RAM-only contact ops in per-session burner mode, and `crypto.WipeBytes(m.vaultIdentity)` in `Ctrl+C` & `wipeModelMemory()`.
+> > >   - `internal/tui/options_test.go` & `verbose_test.go` — Added `TestPassphraseCtrlBEntersBurnerModeWithoutTouchingDisk` and `TestHostAndJoinSessionOptionsModalFlow`, plus registered `StateSessionOptions` in `preSessionStates`.
+> > >   - `Veil_Obsidian_Vault/**` — Synced [[TUI Architecture & Engineering Decisions]], [[Project Summary]], and [[Draft v1.0.0-alpha.5]].
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test ./...` — Passed across all 9 internal packages including `options_test.go`.
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux `amd64` cross-compile — Both passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Preserves vault key zeroing across `m.myIdentity` + `m.vaultIdentity` on `/panic`, `/nuke`, and `Ctrl+C`, enforces zero disk contact writes in per-session burner mode, and documents the startup Canary nuance for double-click `Ctrl+B`; cryptography, Tor routing, and experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Live-test `.\veil.exe` (`Ctrl+B`, Host options, Join → Target → options), then commit/push (`Closes #36`).
 > > > [!note]- `00:21` — Implemented `#35`: Omitted Tor `GetInfo("address")` Apparent IP from `/circuit` & `-v` Snapshots
 > > > - **Category:** Security / Tor / Diagnostics
 > > > - **Summary:** Removed the Tor control-port `GetInfo("address")` (`apparent IP (as seen by Tor network)`) query from `QueryCircuitLines()` so `/circuit`, `/circuit all`, and `-v` snapshots can never accidentally expose a user's public or LAN IP address in screenshots, recordings, or demos while keeping full circuit hop diagnostics intact. Added a minimal `controlInfoGetter` seam and unit test verifying `"address"` is never queried or printed.
