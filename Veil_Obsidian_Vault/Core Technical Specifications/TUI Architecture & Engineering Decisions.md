@@ -16,7 +16,7 @@ Veil uses a **hybrid CLI/TUI** built on Charm's Bubble Tea (`v1.3.10`), Bubbles 
 
 ## 1. Bubble Tea State Machine (`internal/tui/model.go:AppState`)
 
-All 12 states defined in `internal/tui/` (split cleanly across `styles.go`, `model.go`, `update.go`, `chat.go`, `layout.go`, `view.go`, `commands.go`, `legal.go`, and `panic.go` in `#28`/`#29`):
+All 13 states defined in `internal/tui/` (split cleanly across `styles.go`, `model.go`, `update.go`, `chat.go`, `layout.go`, `view.go`, `commands.go`, `legal.go`, `support.go`, and `panic.go` in `#28`–`#30`):
 
 | State | Purpose |
 | :--- | :--- |
@@ -32,6 +32,7 @@ All 12 states defined in `internal/tui/` (split cleanly across `styles.go`, `mod
 | `StateChat` | Framed 3-box Lipgloss layout (`#27`): top Chat Box (`#4A3A7A` passive / `#6124DF` focused) with internal `Veil` + peer header, subtle `───` divider, right-aligned `[/help] [F12] panic` hint, and soft-wrapped scrollable `viewport` (`chatAutoTail`); compact 3-row middle Input Box (`> ` prompt, `1` inner line); optional bottom Diagnostics Box. `Tab`/`Shift+Tab` cycles `Input → Chat → Diagnostics` (`Esc` returns to `Input`). Interactive SAS modal overlays centered on top. |
 | `StateFatalError` | Red-bordered (`196`) framed session box displaying fatal error details above the optional Diagnostics drawer; `Esc` closes Tor and returns to `StateMainMenu`. |
 | `StateLicense` | Framed, scrollable GPLv3 license, redistribution summary, §15–16 warranty disclaimer, and `contact@gnuluxtech.com` viewer reachable from Main Menu's `License` item (`Esc`/`q`/`Enter` returns to menu). |
+| `StateSupport` | Framed, scrollable voluntary support viewer reachable from Main Menu's `Support Veil` item showing GitHub Sponsors, Monero (`XMR`), Bitcoin (`BTC`), and Lightning (`gnuluxtech@cake.cash`) with `[1]`–`[4]` safe Win+V-excluded copy hotkeys (`Esc`/`q`/`Enter` returns to menu). |
 
 ### Hybrid CLI Flag Routing (`cmd/veil/main.go:main`)
 
@@ -46,6 +47,7 @@ All 12 states defined in `internal/tui/` (split cleanly across `styles.go`, `mod
 | `-v` | Opens the bottom Split Diagnostics Drawer on launch (RAM-only 500-line ring buffer via `internal/diag`; `Ctrl+L` hides/shows drawer while active, `/verbose on \| off` controls live mode). Independent of `--quiet`. |
 | `--license` | Prints the GNU GPLv3 notice, redistribution conditions, §15–16 warranty disclaimer, and `contact@gnuluxtech.com`, then exits. |
 | `--warranty` | Prints the GPLv3 §15–16 Disclaimer of Warranty and Limitation of Liability, then exits. |
+| `--support` | Prints voluntary support & donation channels (GitHub Sponsors, XMR, BTC, Lightning), then exits. |
 | `--help`, `-h` | Prints styled CLI flag and in-chat command reference. |
 
 ---

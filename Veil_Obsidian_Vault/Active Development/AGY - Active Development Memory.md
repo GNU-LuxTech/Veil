@@ -42,8 +42,23 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 9 entries
-> > [!abstract]- `2026-12-27` · **4 entries**
+> [!example]- **Week 4** · 2 days · 10 entries
+> > [!abstract]- `2026-12-27` · **5 entries**
+> > > [!note]- `07:22` — Implemented `#30`: Voluntary Support Veil Section (`StateSupport`, `/support`, `--support`, `FUNDING.yml` & `Veil_Website`)
+> > > - **Category:** Feature / TUI / Docs
+> > > - **Summary:** Added a tasteful, zero-nag **Support Veil** section across `Veil_App` and `Veil_Website` wiring GitHub Sponsors (`https://github.com/sponsors/GNU-LuxTech`, 0% personal fee), Monero (`XMR` subaddress), Bitcoin (`BTC` Native SegWit), and Bitcoin Lightning (`gnuluxtech@cake.cash`). Added `.github/FUNDING.yml`, `internal/tui/support.go`, Main Menu `Support Veil` → framed scrollable `StateSupport` viewer with `[1]`–`[4]` Win+V-excluded safe copy hotkeys, local in-chat `/support`, and `--support` CLI flag. Added a matching dark-purple `#support` section on `Veil_Website/Website/index.html` + `style.css` (zero-inline CSP, reusing `data-copy` buttons) and synced the website's `go build -o veil.exe ./cmd/veil` snippet from `#28`.
+> > > - **Affected Files:**
+> > >   - `.github/FUNDING.yml` — Enabled native GitHub `Sponsor` button for `GNU-LuxTech`.
+> > >   - `internal/tui/support.go` & `internal/tui/support_test.go` — Added single-source donation constants/notices and unit tests for `StateSupport` exact row budget, `[1]`–`[4]` safe copy hotkeys, and `/support`.
+> > >   - `internal/tui/{model, layout, update, chat, view, panic}.go`, `cmd/veil/main.go` — Added `StateSupport`, `Support Veil` Main Menu entry, `/support`, and `--support`.
+> > >   - `README.md`, `Veil_Obsidian_Vault/**` — Synced Support Veil section, `--support`, `/support`, and 13-state TUI spec.
+> > >   - `Veil_Website/Website/{index.html, style.css}` — Added `#support` section, footer link, bumped `style.css?v=4`, and updated `go build -o veil.exe ./cmd/veil`.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test ./...` — Passed across all 8 internal packages including `support_test.go`.
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux cross-compile — Both passed (`exit 0`); `.\veil.exe --support` verified.
+> > > - **Security / Disclaimer Impact:** Local-only UI/CLI display and static website section; zero changes to cryptography, Tor routing, or experimental/unaudited disclaimer.
+> > > - **Follow-Ups:** Preview `Veil_Website` if desired; commit & push `Veil_App` and `Veil_Website` when ready (`Closes #30`).
 > > > [!note]- `05:08` — Implemented `#29`: GPLv3 SPDX Headers, Interactive Notice, `--license`/`--warranty`, Main Menu `License` & `/license`
 > > > - **Category:** Compliance / TUI / Feature
 > > > - **Summary:** Applied FSF GPLv3 source and terminal-interaction guidance across Veil using `GNU-LuxTech <contact@gnuluxtech.com>`. Added 2-line `SPDX-License-Identifier: GPL-3.0-or-later` headers to all `internal/*/*.go` files (preserving `//go:build` tags) and updated the full GPLv3 header in `cmd/veil/main.go`. Created `internal/tui/legal.go` as the single source of truth for GPLv3 copyright, redistribution conditions, and §15–16 warranty notices; wired subtle muted footers on `StateSplash` and `StateMainMenu`, `--license` / `--warranty` CLI flags, a framed scrollable `StateLicense` viewer accessible from Main Menu's `License` item, and the local in-chat `/license` command.

@@ -197,6 +197,7 @@ Or skip straight past the menu with flags — handy for muscle memory or scripti
 .\veil.exe -v --listen                    # open split diagnostics drawer on launch (RAM-only; Ctrl+L hides/shows)
 .\veil.exe --license                      # show GNU GPLv3 license, redistribution terms & contact info
 .\veil.exe --warranty                     # show GPLv3 disclaimer of warranty & limitation of liability
+.\veil.exe --support                      # show voluntary support & donation channels (Sponsors, XMR, BTC, Lightning)
 .\veil.exe --help                         # full flag & command reference
 ```
 
@@ -235,6 +236,7 @@ Address matching catches a mismatched `.onion` address automatically, but for a 
 | *(type and hit Enter)* | Send an encrypted message |
 | `/help` | Show the in-session command list |
 | `/license` | Display the GNU GPLv3 copyright, redistribution, contact, and NO WARRANTY notice locally |
+| `/support` | Display voluntary support & donation channels (GitHub Sponsors, XMR, BTC, Lightning) locally |
 | `/sas`, `/verify` | Show the NATO SAS code & fingerprint for manual identity verification |
 | `/verbose on \| off` | Turn live verbose diagnostics on or off (`Ctrl+L` strictly hides/shows the drawer container while active; `Tab` focuses drawer to scroll) |
 | `/circuit [all]` | Print a compact read-only snapshot of your active Tor session circuit hops (`all` lists every built Tor circuit) without changing verbose state |
@@ -369,6 +371,19 @@ Veil is a work in progress, built as a hands-on way to learn Go alongside the pr
 Veil is young, and the areas that would benefit most from outside eyes are exactly the ones that matter most in a privacy tool: the handshake logic, the SAS/key-pinning implementation, and the identity-at-rest encryption. Bug reports, feature suggestions, and pull requests are welcome. If you find a security-relevant issue, please open an issue, or reach out to the maintainer directly first if it's sensitive enough to warrant private disclosure.
 
 This is a solo project, so response times may vary — but every contribution gets read.
+
+---
+
+## Support Veil
+
+Veil is free and open-source forever (GNU GPLv3) — no paywalls, no tracking, no tiers. If Veil is useful to you, voluntary donations help fund independent development, cross-platform builds, and a future third-party security audit:
+
+- **GitHub Sponsors (0% fee on personal sponsorships):** https://github.com/sponsors/GNU-LuxTech
+- **Monero (`XMR` — private by default):** `88dQfvKnyNBi8UdirPursdFAdT4FaK37bd3WF22yqms7dFcQLniYwGD5RBiuaFgjox9WwcG2yYBHWiKrTa1BGUWgVPh9MTW`
+- **Bitcoin (`BTC` — Native SegWit):** `bc1qy05n8mhz4g6pfwxjslthuxf273a63mkdnl2qk6`
+- **Bitcoin Lightning:** `gnuluxtech@cake.cash`
+
+*(Also reachable inside the app via **Main Menu → Support Veil**, `/support`, or `veil --support`.)*
 
 ---
 
