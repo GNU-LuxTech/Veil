@@ -42,8 +42,23 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 8 entries
-> > [!abstract]- `2026-12-27` · **3 entries**
+> [!example]- **Week 4** · 2 days · 9 entries
+> > [!abstract]- `2026-12-27` · **4 entries**
+> > > [!note]- `05:08` — Implemented `#29`: GPLv3 SPDX Headers, Interactive Notice, `--license`/`--warranty`, Main Menu `License` & `/license`
+> > > - **Category:** Compliance / TUI / Feature
+> > > - **Summary:** Applied FSF GPLv3 source and terminal-interaction guidance across Veil using `GNU-LuxTech <contact@gnuluxtech.com>`. Added 2-line `SPDX-License-Identifier: GPL-3.0-or-later` headers to all `internal/*/*.go` files (preserving `//go:build` tags) and updated the full GPLv3 header in `cmd/veil/main.go`. Created `internal/tui/legal.go` as the single source of truth for GPLv3 copyright, redistribution conditions, and §15–16 warranty notices; wired subtle muted footers on `StateSplash` and `StateMainMenu`, `--license` / `--warranty` CLI flags, a framed scrollable `StateLicense` viewer accessible from Main Menu's `License` item, and the local in-chat `/license` command.
+> > > - **Affected Files:**
+> > >   - `cmd/veil/main.go` — Updated full GPLv3 header with SPDX + `contact@gnuluxtech.com`, added `--license` and `--warranty` CLI flags, updated `--help`.
+> > >   - `internal/tui/legal.go` & `internal/tui/legal_test.go` — Added shared GPLv3/warranty notice helpers and 3 unit test suites covering footers, `StateLicense` navigation & exact row budget, and `/license`.
+> > >   - `internal/tui/{model, layout, update, chat, view, panic}.go` — Added `StateLicense` + `licenseViewport`, `License` Main Menu entry, Splash/Menu footer, and `/license` slash command.
+> > >   - `internal/*/*.go` — Added 2-line SPDX copyright headers across all 35 package files.
+> > >   - `README.md`, `Veil_Obsidian_Vault/**` — Synced flags, `/license`, contact email, and 12-state TUI documentation.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test ./...` — Passed across all 8 internal packages including new `legal_test.go`.
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux cross-compile (`GOOS=linux GOARCH=amd64 go build ./cmd/veil`) — Both passed (`exit 0`); `.\veil.exe --license` and `.\veil.exe --warranty` verified.
+> > > - **Security / Disclaimer Impact:** Reinforces GPLv3 §15–16 no-warranty and experimental/unaudited disclosure interactively and in source headers; zero changes to cryptography or Tor behavior.
+> > > - **Follow-Ups:** Commit locally on approval; next up is adding Support/Donations (Main Menu, `/support`, and `Veil_Website`) once Mattia confirms the exact donation URL(s).
 > > > [!note]- `04:50` — Implemented `#28`: Standard Go Workspace Layout (`cmd/veil/` + `internal/<domain>/`)
 > > > - **Category:** Refactor / Architecture / Build
 > > > - **Summary:** Reorganized the flat root repository into an idiomatic Go `cmd/veil/` + `internal/` workspace leaving only strictly necessary repo files (`go.mod`, `go.sum`, `README.md`, `LICENSE.md`, `TRADEMARK.md`, `.gitignore`, `.github/`, `Veil_Obsidian_Vault/`, `assets/`, `cmd/`, `internal/`) at root. Extracted 8 acyclic internal packages (`canary`, `clipboard`, `crypto`, `diag`, `protocol`, `tor`, `tui`, `vault`), broke the 3,176-line monolithic `main.go` into 8 focused files inside `internal/tui/`, moved `tor.exe` into `internal/tor/` (`//go:embed tor.exe`), moved Windows `.syso` resources into `cmd/veil/`, moved `Veil_Logo.png` into `assets/`, colocated all `*_test.go` suites alongside their domain packages, and updated `.gitignore` and GitHub Actions CI/Release workflows to build `./cmd/veil`.

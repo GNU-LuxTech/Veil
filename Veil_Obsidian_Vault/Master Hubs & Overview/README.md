@@ -206,6 +206,8 @@ Or skip straight past the menu with flags — handy for muscle memory or scripti
 .\veil.exe --canary-update                # re-pin canary.sha256 after verifying an upgrade
 .\veil.exe --quiet                        # skip the splash screen
 .\veil.exe -v --listen                    # open split diagnostics drawer on launch (RAM-only; Ctrl+L hides/shows)
+.\veil.exe --license                      # show GNU GPLv3 license, redistribution terms & contact info
+.\veil.exe --warranty                     # show GPLv3 disclaimer of warranty & limitation of liability
 .\veil.exe --help                         # full flag & command reference
 ```
 
@@ -243,6 +245,7 @@ Address matching catches a mismatched `.onion` address automatically, but for a 
 | --- | --- |
 | *(type and hit Enter)* | Send an encrypted message |
 | `/help` | Show the in-session command list |
+| `/license` | Display the GNU GPLv3 copyright, redistribution, contact, and NO WARRANTY notice locally |
 | `/sas`, `/verify` | Show the NATO SAS code & fingerprint for manual identity verification |
 | `/verbose on \| off` | Turn live verbose diagnostics on or off (`Ctrl+L` strictly hides/shows the drawer container while active; `Tab` focuses drawer to scroll) |
 | `/circuit [all]` | Print a compact read-only snapshot of your active Tor session circuit hops (`all` lists every built Tor circuit) without changing verbose state |
@@ -382,11 +385,13 @@ This is a solo project, so response times may vary — but every contribution ge
 
 ## License
 
-Veil's source code is licensed under the **GNU General Public License v3.0**. See [[LICENSE]] for the full text.
+Veil's source code is licensed under the **GNU General Public License v3.0 (or later)** (`SPDX-License-Identifier: GPL-3.0-or-later`). See [[LICENSE]] for the full text, or run `veil --license` / `veil --warranty`.
 
 In short: you're free to use, study, modify, and redistribute Veil, including commercially — but if you distribute a modified version, it has to stay open under the same license. For a privacy tool, that's not a legal footnote: **anyone can audit exactly what Veil does**, and no one can quietly fork it into a closed-source, unverifiable product.
 
 The **Veil name and logo** are governed separately by a [[TRADEMARK|Trademark Policy]]: fork and modify the code freely under the GPL, but a redistributed, modified version needs its own name and a clear "unofficial fork" label — it can't be marketed as, or confused with, official Veil.
+
+**Contact:** `contact@gnuluxtech.com`
 
 ---
 
