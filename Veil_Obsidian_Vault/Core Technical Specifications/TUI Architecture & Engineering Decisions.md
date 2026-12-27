@@ -91,6 +91,7 @@ Implemented in `c6e539c` (`2026-08-14`), reusing the active encrypted AEAD strea
 | Command | Status | Effect |
 | :--- | :--- | :--- |
 | `/help` | Implemented | Lists available in-session commands |
+| `/clear [diag \| all]` | Implemented | Clears local Chat Box (`/clear`), `-v` diagnostics log buffer (`/clear diag`), or both (`/clear all`) without notifying the peer; re-anchors any live file transfer bar at index `0` |
 | `/sas`, `/verify` | Implemented | Opens interactive NATO SAS & hex fingerprint modal |
 | `/verbose on \| off` | Implemented | Explicitly turns live verbose diagnostics ON (opens drawer + refreshes Tor hops, never closes it) or OFF (closes drawer); bare `/verbose` prints usage locally. `Ctrl+L` strictly hides/shows the drawer container while active; `Tab` focuses drawer in chat. |
 | `/circuit [all]` | Implemented | Read-only compact 1-line Tor circuit snapshot prioritizing active `HS_*_REND`/`HS_SERVICE_INTRO` circuits + 1-line background summary (`all` dumps every built circuit) without altering verbose or drawer state |
@@ -103,7 +104,7 @@ Implemented in `c6e539c` (`2026-08-14`), reusing the active encrypted AEAD strea
 | `/reject` | Implemented | Rejects pending incoming file offer |
 | `/panic` (`F12`) | Implemented | Best-effort RAM wipe, empties active clipboard + unpinned `Win+V` history (Windows), kills Tor, clears scrollback & exits |
 | `/panic --shred` | Implemented | Same as `/panic` plus shreds vault/contacts/canary/Tor session artifacts and deletes `~/.veil/` (skips self-delete if `veil.exe` lives inside `~/.veil/`) |
-| `/clip`, `/clear`, `/whoami`, `/whois`, `/disconnect` | Early spec only | Listed in original July 2026 `VEIL_PROJECT.md` design draft; not implemented (`Esc`/`Ctrl+C` cleanly disconnects & closes Tor) |
+| `/clip`, `/whoami`, `/whois`, `/disconnect` | Early spec only | Listed in original July 2026 `VEIL_PROJECT.md` design draft; not implemented (`Esc`/`Ctrl+C` cleanly disconnects & closes Tor) |
 
 - **`peerDisplayName()` fallback (Aug 6 fix):** Returns `m.peerNick` when known, otherwise `"PEER"`, preventing blank or broken sender labels prior to saving a contact.
 

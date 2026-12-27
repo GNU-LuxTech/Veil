@@ -42,8 +42,22 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 12 entries
-> > [!abstract]- `2026-12-27` · **7 entries**
+> [!example]- **Week 4** · 2 days · 13 entries
+> > [!abstract]- `2026-12-27` · **8 entries**
+> > > [!note]- `19:27` — Implemented `#33`: Local `/clear [diag | all]` In-Chat Command & Active File Transfer Bounds Safety
+> > > - **Category:** Feature / TUI / Diagnostics
+> > > - **Summary:** Added local-only `/clear` (scrubs `m.messages`, resets `chatAutoTail` & viewport scroll to empty), `/clear diag` (scrubs `internal/diag` log buffer & circuit dedup state via `ClearLogs()` while keeping verbose state, drawer visibility, and cover-traffic counters intact), and `/clear all` (clears both panes cleanly), plus `Usage: /clear [diag | all]` validation. Re-anchored any active file transfer progress bar at index `0` when clearing chat and added bounds guards at upload/download completion sites so mid-transfer `/clear` can never panic.
+> > > - **Affected Files:**
+> > >   - `internal/diag/diag.go` & `internal/diag/diag_test.go` — Added `Hub.ClearLogs()` and `TestClearLogsPreservesCountersAndResetsCircuitDedup`.
+> > >   - `internal/tui/chat.go` & `internal/tui/clear_test.go` — Added `clearChatMessages()`, `clearDiagnosticsView()`, `/clear [diag | all]` routing, `/help` entry, upload/download completion bounds guards, and unit tests (`TestChatClearCommandModes`, `TestClearDuringActiveFileTransferReanchorsAndCompletesSafely`).
+> > >   - `cmd/veil/main.go` — Listed `/clear [diag | all]` under `IN-CHAT COMMANDS` in `--help`.
+> > >   - `README.md`, `Veil_Obsidian_Vault/Master Hubs & Overview/README.md`, `Veil_Obsidian_Vault/Core Technical Specifications/TUI Architecture & Engineering Decisions.md` — Synced command reference tables and promoted `/clear` from early spec to Implemented.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test -v ./...` — Passed across all 8 internal packages including new `clear_test.go` and `diag_test.go` suites.
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux `amd64` cross-compile — Both passed (`exit 0`); `.\veil.exe --help` verified.
+> > > - **Security / Disclaimer Impact:** Strictly local UI/RAM buffer clearing with zero network traffic; cryptography, Tor routing, and experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Commit locally or push (`Closes #33`, plus local `#32` commits `88de8d8` & `9ad5732`) when ready.
 > > > [!note]- `18:43` — Implemented `#32`: Centered Veil Purple Card Layout for Pre-Session Screens (Passphrase, Main Menu, Join)
 > > > - **Category:** TUI / Feature / Refactor
 > > > - **Summary:** Eliminated the jarring top-left focus jump after `StateSplash` by unifying all pre-session screens (`StateEnterPassphrase`, `StateCreatePassphrase`, `StateChangePassphrase`, `StateMainMenu`, `StateInputAddress`, and the `Save Contact` overlay) into compact, centered Veil Purple (`#6124DF`) rounded cards matching `#27`, complete with internal `Veil` pill headers, step/burner badges, subtle `───` dividers, nested rounded input boxes, and a shared bottom-pinned GPLv3 footer (`placeCenteredWithFooter`) with exact terminal row budgeting.

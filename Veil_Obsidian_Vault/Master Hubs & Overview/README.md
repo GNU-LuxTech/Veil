@@ -246,6 +246,7 @@ Address matching catches a mismatched `.onion` address automatically, but for a 
 | --- | --- |
 | *(type and hit Enter)* | Send an encrypted message |
 | `/help` | Show the in-session command list |
+| `/clear [diag \| all]` | Clear the chat box locally (`diag` clears the `-v` diagnostics drawer, `all` clears both; sends no peer notification) |
 | `/license` | Display the GNU GPLv3 copyright, redistribution, contact, and NO WARRANTY notice locally |
 | `/support` | Display voluntary support & donation channels (GitHub Sponsors, XMR, BTC, Lightning) locally |
 | `/sas`, `/verify` | Show the NATO SAS code & fingerprint for manual identity verification |
