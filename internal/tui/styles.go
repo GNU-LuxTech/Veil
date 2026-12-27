@@ -34,4 +34,8 @@ var (
 	splashBurnerBadgeStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("220")).Background(lipgloss.Color("236")).Bold(true).Padding(0, 1)
 	splashPromptBrightStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("255")).Bold(true)
 	splashPromptDimStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("241")).Faint(true)
+	optSelectedStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFFDF5")).Background(lipgloss.Color("#6124DF")).Padding(0, 1).Bold(true)
+	optCheckedStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("255")).Padding(0, 1).Bold(true)
+	optUncheckedStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Padding(0, 1)
+	optLockedStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("220")).Padding(0, 1).Bold(true)
 )

@@ -153,9 +153,10 @@ func (m uiModel) verboseDrawerOuterHeight() int {
 }
 
 const (
-	passphraseCardWidth = 60
-	mainMenuCardWidth   = 60
-	joinCardWidth       = 68
+	passphraseCardWidth     = 60
+	mainMenuCardWidth       = 60
+	sessionOptionsCardWidth = 64
+	joinCardWidth           = 68
 )
 
 // cardOuterWidth clamps a preferred centered card width so it fits cleanly on narrow terminals.

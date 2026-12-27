@@ -5,6 +5,8 @@ package tui
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
 	"fmt"
 	"strings"
 	"time"
@@ -16,6 +18,119 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 )
+
+func (m uiModel) isActiveBurner() bool {
+	return m.burnerMode || m.sessionBurner
+}
+
+func (m uiModel) activeVaultKey() []byte {
+	if m.isActiveBurner() {
+		return nil
+	}
+	return m.rootKey
+}
+
+// restoreVaultIdentity discards any per-session throwaway burner keypair and restores
+// the user's unlocked vault Ed25519 identity when returning to Main Menu.
+func (m *uiModel) restoreVaultIdentity() {
+	if m.sessionBurner {
+		crypto.WipeBytes(m.myIdentity)
+		m.myIdentity = m.vaultIdentity
+		m.sessionBurner = false
+	}
+}
+
+func (m *uiModel) openSessionOptions(isServer bool) {
+	m.isServer = isServer
+	m.optCursor = 0
+	m.optVerbose = diag.IsEnabled()
+	m.optAutoAccept = m.autoAccept
+	m.optBurner = m.burnerMode || m.sessionBurner
+	m.state = StateSessionOptions
+	m.recalcLayout()
+}
+
+func (m *uiModel) toggleCurrentSessionOption() {
+	switch m.optCursor {
+	case 0:
+		m.optVerbose = !m.optVerbose
+	case 1:
+		m.optAutoAccept = !m.optAutoAccept
+	case 2:
+		if !m.burnerMode {
+			m.optBurner = !m.optBurner
+		}
+	}
+}
+
+func (m uiModel) activateBurnerFromPassphrase() (tea.Model, tea.Cmd) {
+	m.passphraseInput.SetValue("")
+	crypto.WipeBytes(m.tempPassBuf)
+	m.tempPassBuf = nil
+	m.confirmMode = false
+	m.passphraseErr = ""
+
+	_, privKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		m.state = StateFatalError
+		m.fatalError = "Failed to generate burner keypair: " + err.Error()
+		return m, nil
+	}
+
+	m.burnerMode = true
+	m.sessionBurner = false
+	m.rootKey = nil
+	m.vaultIdentity = nil
+	m.myIdentity = privKey
+	m.contacts = map[string]vault.Contact{}
+	m.list = buildMainMenuList(true, m.cardInnerWidth(mainMenuCardWidth))
+	diag.Info("entered burner mode from passphrase screen (RAM-only Ed25519 identity)")
+
+	if m.isServer || m.peerAddress != "" {
+		m.state = StateLoading
+		m.recalcLayout()
+		m.syncVerboseViewport()
+		return m, tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
+	}
+	m.state = StateMainMenu
+	m.recalcLayout()
+	return m, nil
+}
+
+func (m uiModel) launchSessionWithOptions() (tea.Model, tea.Cmd) {
+	wasVerbose := diag.IsEnabled()
+	diag.SetEnabled(m.optVerbose)
+	m.showVerboseDrawer = m.optVerbose
+	if m.optVerbose && !wasVerbose {
+		diag.Info("verbose mode enabled via session options (RAM-only; Ctrl+L hides/shows, Tab scrolls)")
+	}
+	m.autoAccept = m.optAutoAccept
+
+	if !m.burnerMode {
+		if m.optBurner {
+			_, privKey, err := ed25519.GenerateKey(rand.Reader)
+			if err != nil {
+				m.state = StateFatalError
+				m.fatalError = "Failed to generate burner session keypair: " + err.Error()
+				return m, nil
+			}
+			if m.sessionBurner {
+				crypto.WipeBytes(m.myIdentity)
+			}
+			m.myIdentity = privKey
+			m.sessionBurner = true
+			diag.Info("throwaway burner identity enabled for this session (RAM-only)")
+		} else {
+			m.restoreVaultIdentity()
+		}
+	}
+
+	m.state = StateLoading
+	m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
+	m.recalcLayout()
+	m.syncVerboseViewport()
+	return m, tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
+}
 
 func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Global keybinds & window resize
@@ -42,6 +157,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			crypto.WipeBytes(m.rootKey)
 			crypto.WipeBytes(m.myIdentity)
+			crypto.WipeBytes(m.vaultIdentity)
 			crypto.WipeBytes(m.tempPassBuf)
 			crypto.WipeBytes(m.changePassCurBuf)
 			crypto.WipeBytes(m.changePassNewBuf)
@@ -94,6 +210,9 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case StateCreatePassphrase:
+		if keyMsg, ok := msg.(tea.KeyMsg); ok && keyMsg.Type == tea.KeyCtrlB {
+			return m.activateBurnerFromPassphrase()
+		}
 		var cmd tea.Cmd
 		m.passphraseInput, cmd = m.passphraseInput.Update(msg)
 		switch msg := msg.(type) {
@@ -146,6 +265,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				m.rootKey = rootKey
+				m.vaultIdentity = priv
 				m.myIdentity = priv
 				m.contacts = contacts
 				m.confirmMode = false
@@ -164,6 +284,9 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case StateEnterPassphrase:
+		if keyMsg, ok := msg.(tea.KeyMsg); ok && keyMsg.Type == tea.KeyCtrlB {
+			return m.activateBurnerFromPassphrase()
+		}
 		var cmd tea.Cmd
 		m.passphraseInput, cmd = m.passphraseInput.Update(msg)
 		switch msg := msg.(type) {
@@ -195,6 +318,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				m.rootKey = rootKey
+				m.vaultIdentity = priv
 				m.myIdentity = priv
 				m.contacts = contacts
 				m.passphraseErr = ""
@@ -309,12 +433,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				i, ok := m.list.SelectedItem().(menuItem)
 				if ok && i == "Host a Chat (Listen)" {
 					m.menuStatusMsg = ""
-					m.isServer = true
-					m.state = StateLoading
-					m.recalcLayout()
-					m.syncVerboseViewport()
-					m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
-					return m, tea.Batch(m.spinner.Tick, startTorCmd(true))
+					m.openSessionOptions(true)
+					return m, nil
 				} else if ok && i == "Join a Chat (Connect)" {
 					m.menuStatusMsg = ""
 					m.isServer = false
@@ -439,11 +559,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				if targetAddress != "" {
 					m.peerAddress = targetAddress
-					m.state = StateLoading
-					m.recalcLayout()
-					m.syncVerboseViewport()
-					m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
-					return m, tea.Batch(m.spinner.Tick, startTorCmd(false))
+					m.openSessionOptions(false)
+					return m, nil
 				}
 
 			default:
@@ -488,6 +605,50 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.textinput, cmd = m.textinput.Update(msg)
 		return m, cmd
+
+	// ── SESSION OPTIONS MODAL (Host / Join Pre-Launch Flags) ────────────────────
+	case StateSessionOptions:
+		if keyMsg, ok := msg.(tea.KeyMsg); ok {
+			switch keyMsg.Type {
+			case tea.KeyLeft, tea.KeyShiftTab:
+				m.optCursor = (m.optCursor + 2) % 3
+				return m, nil
+			case tea.KeyRight, tea.KeyTab:
+				m.optCursor = (m.optCursor + 1) % 3
+				return m, nil
+			case tea.KeySpace:
+				m.toggleCurrentSessionOption()
+				return m, nil
+			case tea.KeyEsc:
+				if m.isServer {
+					m.state = StateMainMenu
+					return m, nil
+				}
+				m.state = StateInputAddress
+				m.rebuildContactsList()
+				m.recalcLayout()
+				if !m.joinFocusList {
+					m.textinput.Focus()
+					return m, textinput.Blink
+				}
+				return m, nil
+			case tea.KeyEnter:
+				return m.launchSessionWithOptions()
+			default:
+				switch keyMsg.String() {
+				case "h", "H":
+					m.optCursor = (m.optCursor + 2) % 3
+					return m, nil
+				case "l", "L":
+					m.optCursor = (m.optCursor + 1) % 3
+					return m, nil
+				case "x", "X":
+					m.toggleCurrentSessionOption()
+					return m, nil
+				}
+			}
+		}
+		return m, nil
 
 	// ── LOADING ─────────────────────────────────────────────────────────────────
 	case StateLoading:
@@ -699,6 +860,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.conn.Close()
 					m.conn = nil
 				}
+				m.restoreVaultIdentity()
 				m.state = StateMainMenu
 				m.chatFocus = FocusInput
 				m.recalcLayout()
@@ -850,6 +1012,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.t.Close()
 					m.t = nil
 				}
+				m.restoreVaultIdentity()
 				m.state = StateMainMenu
 				m.chatFocus = FocusInput
 				m.recalcLayout()

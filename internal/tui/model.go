@@ -45,6 +45,7 @@ const (
 	StateSplash AppState = iota
 	StateMainMenu
 	StateInputAddress
+	StateSessionOptions
 	StateLoading
 	StatePrompt
 	StateChat
@@ -161,7 +162,9 @@ type uiModel struct {
 	// Cryptography & Network
 	isServer             bool
 	rootKey              []byte // 32B vault root key (RAM only; nil in --burner-mode)
+	vaultIdentity        ed25519.PrivateKey
 	myIdentity           ed25519.PrivateKey
+	sessionBurner        bool // true when current session overrides myIdentity with a throwaway RAM-only keypair
 	t                    *tor.Tor
 	onion                *tor.OnionService
 	conn                 net.Conn
@@ -207,6 +210,12 @@ type uiModel struct {
 	nukePending      bool     // Triggers concurrent skull + disk shred sequence after Bubble Tea exits
 	nukePreSteps     []string // Pre-shred steps already completed synchronously inside Update()
 
+	// Interactive Session Options Modal (Host / Join pre-launch flags)
+	optCursor     int // 0=Verbose (-v), 1=Auto-Accept, 2=Burner
+	optVerbose    bool
+	optAutoAccept bool
+	optBurner     bool
+
 	// File transfer state
 	pendingOffer    *protocol.FileOfferPayload
 	sendingFilePath string
@@ -238,8 +247,8 @@ type uiModel struct {
 	verboseDummyRx    uint64
 }
 
-func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
-	// Main Menu (compact single-line items styled in Veil Purple for the centered card)
+// buildMainMenuList constructs the compact Veil Purple Main Menu selector.
+func buildMainMenuList(burner bool, w int) list.Model {
 	items := []list.Item{menuItem("Host a Chat (Listen)"), menuItem("Join a Chat (Connect)")}
 	if !burner {
 		items = append(items, menuItem("Change Master Passphrase"))
@@ -252,12 +261,17 @@ func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
 		Foreground(lipgloss.Color("#FFFDF5")).
 		BorderLeftForeground(lipgloss.Color("#6124DF")).
 		Bold(true)
-	l := list.New(items, menuDelegate, 52, len(items))
+	l := list.New(items, menuDelegate, max(20, w), len(items))
 	l.SetShowTitle(false)
 	l.SetShowStatusBar(false)
 	l.SetFilteringEnabled(false)
 	l.SetShowHelp(false)
 	l.SetShowPagination(false)
+	return l
+}
+
+func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
+	l := buildMainMenuList(burner, 52)
 
 	// Contacts list (pre-initialized as empty so WindowSizeMsg never hits a zero-value model)
 	cl := buildContactsList(nil, 56, 4, false)

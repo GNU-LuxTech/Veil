@@ -35,7 +35,7 @@ func TestVerboseDrawerToggleAndLayout(t *testing.T) {
 			t.Fatalf("expected supportsVerboseDrawer() == true for state %v", st)
 		}
 	}
-	preSessionStates := []AppState{StateSplash, StateCreatePassphrase, StateEnterPassphrase, StateChangePassphrase, StateMainMenu, StateInputAddress, StateLicense, StateSupport}
+	preSessionStates := []AppState{StateSplash, StateCreatePassphrase, StateEnterPassphrase, StateChangePassphrase, StateMainMenu, StateInputAddress, StateSessionOptions, StateLicense, StateSupport}
 	for _, st := range preSessionStates {
 		m.state = st
 		if m.supportsVerboseDrawer() {

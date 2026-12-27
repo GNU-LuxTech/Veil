@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/GNU-LuxTech/Veil/internal/diag"
+	"github.com/GNU-LuxTech/Veil/internal/vault"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/cretz/bine/torutil"
 	torutil_ed25519 "github.com/cretz/bine/torutil/ed25519"
@@ -193,6 +194,109 @@ func (m uiModel) renderJoinCard() string {
 	)
 }
 
+func (m uiModel) renderSessionOptionsCard() string {
+	innerW := m.cardInnerWidth(sessionOptionsCardWidth)
+
+	type optSpec struct {
+		label   string
+		checked bool
+		locked  bool
+		hint    string
+	}
+	autoHint := "Auto-accept incoming connections & file offers from saved contacts."
+	if !m.isServer {
+		autoHint = "Auto-accept incoming file offers from saved contacts."
+	}
+	burnerHint := "Use a throwaway RAM-only .onion identity for this session."
+	if m.burnerMode {
+		burnerHint = "Locked ON — launched in burner mode (no vault unlocked)."
+	}
+
+	opts := []optSpec{
+		{
+			label:   "Verbose (-v)",
+			checked: m.optVerbose,
+			hint:    "Open RAM-only split diagnostics drawer from Tor boot.",
+		},
+		{
+			label:   "Auto-Accept",
+			checked: m.optAutoAccept,
+			hint:    autoHint,
+		},
+		{
+			label:   "Burner",
+			checked: m.optBurner || m.burnerMode,
+			locked:  m.burnerMode,
+			hint:    burnerHint,
+		},
+	}
+
+	pills := make([]string, len(opts))
+	for i, o := range opts {
+		box := "[ ]"
+		if o.checked {
+			box = "[×]"
+		}
+		text := box + " " + o.label
+		switch {
+		case i == m.optCursor:
+			pills[i] = optSelectedStyle.Render(text)
+		case o.locked:
+			pills[i] = optLockedStyle.Render(text)
+		case o.checked:
+			pills[i] = optCheckedStyle.Render(text)
+		default:
+			pills[i] = optUncheckedStyle.Render(text)
+		}
+	}
+
+	var optRow string
+	if innerW >= 52 {
+		row := lipgloss.JoinHorizontal(lipgloss.Center, pills[0], "  ", pills[1], "  ", pills[2])
+		optRow = lipgloss.PlaceHorizontal(innerW, lipgloss.Center, row)
+	} else {
+		optRow = lipgloss.JoinVertical(lipgloss.Left, pills...)
+	}
+
+	cursor := m.optCursor
+	if cursor < 0 || cursor >= len(opts) {
+		cursor = 0
+	}
+	hintLine := InfoStyle.Copy().Width(innerW).Render("▸ " + opts[cursor].hint)
+
+	title := "Host Session Options"
+	intro := "Configure options before starting your onion service:"
+	if !m.isServer {
+		title = "Join Session Options"
+		targetLabel := shortOnion(m.peerAddress)
+		if c := vault.LookupContact(m.contacts, m.peerAddress); c != nil {
+			targetLabel = c.Name + " (" + targetLabel + ")"
+		}
+		intro = InfoStyle.Render("Target: ") + cmdStyle.Render(targetLabel)
+	}
+
+	badge := ""
+	if m.optBurner || m.burnerMode {
+		badge = splashBurnerBadgeStyle.Render("BURNER")
+	}
+
+	body := strings.Join([]string{
+		lipgloss.NewStyle().Width(innerW).Render(intro),
+		"",
+		optRow,
+		"",
+		hintLine,
+	}, "\n")
+
+	return m.renderCenteredCard(
+		sessionOptionsCardWidth,
+		title,
+		badge,
+		body,
+		"[←→] select · [Space] toggle · [Enter] start · [Esc] back",
+	)
+}
+
 func (m uiModel) View() string {
 	switch m.state {
 
@@ -206,14 +310,14 @@ func (m uiModel) View() string {
 			step = "Step 2/2"
 			prompt = "Confirm master passphrase:"
 		}
-		return m.renderPassphraseCard("Create Vault", step, prompt, "[Enter] continue  ·  [Ctrl+C] quit  ·  [F12] panic")
+		return m.renderPassphraseCard("Create Vault", step, prompt, "[Enter] continue · [Ctrl+B] burner · [Ctrl+C] quit")
 
 	case StateEnterPassphrase:
 		return m.renderPassphraseCard(
 			"Unlock Vault",
 			"",
 			"Enter master passphrase to unlock your identity:",
-			"[Enter] unlock  ·  [Ctrl+C] quit  ·  [F12] panic",
+			"[Enter] unlock · [Ctrl+B] burner · [Ctrl+C] quit",
 		)
 
 	case StateChangePassphrase:
@@ -233,6 +337,9 @@ func (m uiModel) View() string {
 
 	case StateMainMenu:
 		return m.renderMainMenuCard()
+
+	case StateSessionOptions:
+		return m.renderSessionOptionsCard()
 
 	case StateLicense:
 		return m.renderSessionBox(

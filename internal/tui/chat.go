@@ -36,14 +36,14 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 				case tea.KeyEnter:
 					nick := strings.TrimSpace(m.sasNickInput.Value())
 					if nick != "" {
-						if err := vault.AddContact(m.rootKey, nick, m.peerAddress, m.peerPubB64, true); err != nil {
+						if err := vault.AddContact(m.activeVaultKey(), nick, m.peerAddress, m.peerPubB64, true); err != nil {
 							m.appendSystem("Error saving contact: " + err.Error())
 						} else {
 							m.contacts[strings.ToLower(nick)] = vault.Contact{Name: nick, Address: m.peerAddress, PubKey: m.peerPubB64, Verified: true}
 							m.peerNick = nick
 							m.peerVerified = true
 							suffix := ""
-							if m.burnerMode {
+							if m.isActiveBurner() {
 								suffix = " (RAM only — burner mode)"
 							}
 							m.appendSystem(cmdStyle.Render("✓ Verified contact saved: \"" + nick + "\" → " + m.peerAddress + ".onion" + suffix))
@@ -70,7 +70,7 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			case "enter", "y", "Y":
 				if m.peerNick != "" {
-					_ = vault.AddContact(m.rootKey, m.peerNick, m.peerAddress, m.peerPubB64, true)
+					_ = vault.AddContact(m.activeVaultKey(), m.peerNick, m.peerAddress, m.peerPubB64, true)
 					m.contacts[strings.ToLower(m.peerNick)] = vault.Contact{Name: m.peerNick, Address: m.peerAddress, PubKey: m.peerPubB64, Verified: true}
 					m.peerVerified = true
 				}
@@ -463,13 +463,13 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 		nickname := strings.TrimSpace(strings.TrimPrefix(content, "/add "))
 		if nickname == "" {
 			m.appendSystem("Usage: /add <nickname>")
-		} else if err := vault.AddContact(m.rootKey, nickname, m.peerAddress, m.peerPubB64, m.peerVerified); err != nil {
+		} else if err := vault.AddContact(m.activeVaultKey(), nickname, m.peerAddress, m.peerPubB64, m.peerVerified); err != nil {
 			m.appendSystem("Error saving contact: " + err.Error())
 		} else {
 			m.contacts[strings.ToLower(nickname)] = vault.Contact{Name: nickname, Address: m.peerAddress, PubKey: m.peerPubB64, Verified: m.peerVerified}
 			m.peerNick = nickname
 			suffix := ""
-			if m.burnerMode {
+			if m.isActiveBurner() {
 				suffix = " (RAM only — burner mode)"
 			}
 			m.appendSystem(cmdStyle.Render("✓ Contact saved: \"" + nickname + "\" → " + m.peerAddress + ".onion" + suffix))
@@ -482,7 +482,7 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 		nickname := strings.TrimSpace(strings.TrimPrefix(content, "/remove "))
 		if nickname == "" {
 			m.appendSystem("Usage: /remove <nickname>")
-		} else if err := vault.RemoveContact(m.rootKey, nickname); err != nil {
+		} else if err := vault.RemoveContact(m.activeVaultKey(), nickname); err != nil {
 			m.appendSystem("Error: " + err.Error())
 		} else {
 			delete(m.contacts, strings.ToLower(nickname))

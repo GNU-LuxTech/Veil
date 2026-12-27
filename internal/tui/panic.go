@@ -70,11 +70,14 @@ func wipeModelMemory(m *uiModel) {
 	// Zero mutable secret byte slices.
 	crypto.WipeBytes(m.rootKey)
 	crypto.WipeBytes(m.myIdentity)
+	crypto.WipeBytes(m.vaultIdentity)
 	crypto.WipeBytes(m.tempPassBuf)
 	crypto.WipeBytes(m.changePassCurBuf)
 	crypto.WipeBytes(m.changePassNewBuf)
 	m.rootKey = nil
 	m.myIdentity = nil
+	m.vaultIdentity = nil
+	m.sessionBurner = false
 	m.tempPassBuf = nil
 	m.changePassCurBuf = nil
 	m.changePassNewBuf = nil
