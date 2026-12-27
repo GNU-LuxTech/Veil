@@ -5,13 +5,16 @@ package tui
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/GNU-LuxTech/Veil/internal/skull"
 	"github.com/GNU-LuxTech/Veil/internal/vault"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/cretz/bine/tor"
@@ -72,7 +75,7 @@ func TestExecutePanicWipesMemoryAndPreservesDisk(t *testing.T) {
 	m.hexFingerprint = "1122-3344-5566-7788"
 	m.copyStatusMsg = "copied"
 
-	executePanic(&m, false)
+	executePanic(&m)
 
 	if exitCode != 0 {
 		t.Fatalf("exitCode = %d, want 0", exitCode)
@@ -98,7 +101,7 @@ func TestExecutePanicWipesMemoryAndPreservesDisk(t *testing.T) {
 	}
 }
 
-func TestExecutePanicShredDeletesVeilDir(t *testing.T) {
+func TestNukeCommandWipesShredsAnimatesAndClosesTerminal(t *testing.T) {
 	dir := withTempVeilDir(t)
 	for _, name := range []string{"vault.key", "identity.key", "contacts.json", "canary.sha256"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("sensitive-data-payload"), 0600); err != nil {
@@ -136,32 +139,99 @@ func TestExecutePanicShredDeletesVeilDir(t *testing.T) {
 	var out bytes.Buffer
 	exitCode := -1
 	clipCalls := 0
+	closeTermCalls := 0
 	prevExit := panicExitFunc
 	prevOut := panicOut
 	prevClip := panicClearClipboardFunc
+	prevAnim := nukeAnimateFunc
+	prevClose := nukeCloseTerminalFunc
 	panicExitFunc = func(code int) { exitCode = code }
 	panicOut = &out
 	panicClearClipboardFunc = func() error {
 		clipCalls++
 		return nil
 	}
+	nukeAnimateFunc = func(ctx context.Context, opts skull.Options) error {
+		// Speed up animation for deterministic unit testing while exercising the real renderer.
+		opts.GlitchDuration = 50 * time.Millisecond
+		opts.LaughDuration = 160 * time.Millisecond
+		opts.RevealInterval = 5 * time.Millisecond
+		opts.FPS = 30
+		opts.Force = true
+		opts.Color = skull.BoolPtr(false)
+		opts.Width = 100
+		opts.Height = 34
+		opts.Seed = 7
+		return skull.Play(ctx, opts)
+	}
+	nukeCloseTerminalFunc = func() bool {
+		closeTermCalls++
+		return true
+	}
 	t.Cleanup(func() {
 		panicExitFunc = prevExit
 		panicOut = prevOut
 		panicClearClipboardFunc = prevClip
+		nukeAnimateFunc = prevAnim
+		nukeCloseTerminalFunc = prevClose
 	})
 
+	// Trigger /nuke directly from StateChat (immediate, zero confirmation).
 	m := initialModel(map[string]vault.Contact{}, false)
-	executePanic(&m, true)
+	m.enterChatReset()
+	m.rootKey = bytes.Repeat([]byte{0xCC}, vault.KeySize)
+	m.messages = []string{"classified chat line"}
+	m.textarea.SetValue("/nuke")
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(uiModel)
+
+	if !m.nukePending {
+		t.Fatalf("expected /nuke to set nukePending=true immediately")
+	}
+	if cmd == nil {
+		t.Fatalf("expected /nuke to return tea.Quit command")
+	}
+	if _, isQuit := cmd().(tea.QuitMsg); !isQuit {
+		t.Fatalf("expected tea.QuitMsg from /nuke")
+	}
+	if clipCalls != 1 {
+		t.Fatalf("expected synchronous clipboard clear in prepareNukeSync; got %d", clipCalls)
+	}
+	if m.messages != nil || m.rootKey != nil {
+		t.Fatalf("expected RAM wiped synchronously before Bubble Tea exit")
+	}
+
+	// Execute post-TUI nuke sequence (concurrent real disk shred + skull animation + auto-clear + close).
+	runNukeSequence(m.nukePreSteps)
 
 	if exitCode != 0 {
 		t.Fatalf("exitCode = %d, want 0", exitCode)
 	}
-	if clipCalls != 1 {
-		t.Fatalf("clipCalls = %d, want 1", clipCalls)
+	if closeTermCalls != 1 {
+		t.Fatalf("closeTermCalls = %d, want 1", closeTermCalls)
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("expected temp veil dir shredded and deleted, stat err=%v", err)
+	}
+
+	rendered := out.String()
+	for _, want := range []string{
+		"[✓] WIPED RAM & SESSION KEYS",
+		"[✓] CLEARED CLIPBOARD & WIN+V",
+		"[✓] SHREDDED VAULT.KEY",
+		"[✓] SHREDDED IDENTITY.KEY",
+		"[✓] SHREDDED CONTACTS.JSON",
+		"[✓] SHREDDED CANARY.SHA256",
+		"[✓] REMOVED TOR ARTIFACTS",
+		"[✓] DELETED ~/.veil/ DIRECTORY",
+		"NUKE COMPLETE — ALL TRACES ERASED",
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Fatalf("expected /nuke animation stream to display real step %q", want)
+		}
+	}
+	if !strings.HasSuffix(rendered, ansiClearScrollback) {
+		t.Fatalf("expected /nuke to end with screen & scrollback clear sequence")
 	}
 }
 

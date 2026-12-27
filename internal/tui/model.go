@@ -204,6 +204,8 @@ type uiModel struct {
 	supportStatusMsg string
 	nextState        AppState // State to transition to after splash screen is dismissed
 	splashPulseOn    bool     // Toggles the subtle pulse on the splash screen prompt
+	nukePending      bool     // Triggers concurrent skull + disk shred sequence after Bubble Tea exits
+	nukePreSteps     []string // Pre-shred steps already completed synchronously inside Update()
 
 	// File transfer state
 	pendingOffer    *protocol.FileOfferPayload
@@ -468,7 +470,11 @@ func Run(cfg Config) error {
 
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	diag.AttachProgram(p)
-	defer diag.DetachProgram()
-	_, err := p.Run()
+	finalModel, err := p.Run()
+	diag.DetachProgram()
+	if fm, ok := finalModel.(uiModel); ok && fm.nukePending {
+		runNukeSequence(fm.nukePreSteps)
+		return nil
+	}
 	return err
 }

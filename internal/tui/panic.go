@@ -4,28 +4,34 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"runtime"
 	"runtime/debug"
 
 	"github.com/GNU-LuxTech/Veil/internal/clipboard"
 	"github.com/GNU-LuxTech/Veil/internal/crypto"
 	"github.com/GNU-LuxTech/Veil/internal/diag"
+	"github.com/GNU-LuxTech/Veil/internal/skull"
 	veiltor "github.com/GNU-LuxTech/Veil/internal/tor"
 	"github.com/GNU-LuxTech/Veil/internal/vault"
 )
 
 const ansiClearScrollback = "\033[2J\033[3J\033[H"
 
-// Swappable hooks for isolated unit testing without terminating the test runner
-// or wiping/modifying the developer's live clipboard.
+// Swappable hooks for isolated unit testing without terminating the test runner,
+// closing the developer's terminal, stalling on animations, or modifying the live clipboard.
 var (
 	panicExitFunc                     = os.Exit
 	panicOut                io.Writer = os.Stdout
 	panicClearClipboardFunc           = clipboard.ClearAndHistory
 	copyClipboardFunc                 = clipboard.CopySensitive
+	nukeAnimateFunc                   = skull.Play
+	nukeShredFunc                     = vault.ShredVeilDirWithProgress
+	nukeCloseTerminalFunc             = skull.CloseParentTerminal
 )
 
 // wipeModelMemory performs best-effort in-memory scrubbing of keys, passphrases, session state,
@@ -117,15 +123,62 @@ func wipeModelMemory(m *uiModel) {
 	debug.FreeOSMemory()
 }
 
-// executePanic executes the emergency wipe sequence, clears the active clipboard and
-// unpinned Windows Clipboard History (Win+V), optionally shreds ~/.veil/ on disk,
-// clears the terminal and scrollback buffer, and exits cleanly.
-func executePanic(m *uiModel, shredDisk bool) {
+// executePanic runs the instant, silent emergency wipe sequence (/panic & F12):
+// scrubs RAM, empties the active clipboard and unpinned Windows Clipboard History (Win+V),
+// kills Tor, clears the terminal and scrollback buffer, and exits immediately while
+// preserving the encrypted ~/.veil/ directory on disk.
+func executePanic(m *uiModel) {
 	wipeModelMemory(m)
 	_ = panicClearClipboardFunc()
-	if shredDisk {
-		_ = vault.ShredVeilDir()
-	}
 	_, _ = fmt.Fprint(panicOut, ansiClearScrollback)
+	panicExitFunc(0)
+}
+
+// prepareNukeSync executes the synchronous, zero-delay first stage of /nuke inside Update()
+// before Bubble Tea exits AltScreen: wipes RAM keys/messages/diagnostics, kills Tor, and
+// clears clipboard + Win+V history, returning the completed real step labels for live display.
+func prepareNukeSync(m *uiModel) []string {
+	hadTor := m != nil && (m.t != nil || m.onion != nil)
+	wipeModelMemory(m)
+
+	steps := []string{"WIPED RAM & SESSION KEYS"}
+	if hadTor {
+		steps = append(steps, "TERMINATED TOR DAEMON")
+	}
+	_ = panicClearClipboardFunc()
+	steps = append(steps, "CLEARED CLIPBOARD & WIN+V")
+	return steps
+}
+
+// runNukeSequence runs after Bubble Tea exits AltScreen cleanly: shreds ~/.veil/ in the
+// background while playing the centered glitching binary skull and streaming real completed
+// destruction steps underneath, laughs once shredding finishes, clears screen & scrollback,
+// attempts best-effort parent shell close, and exits cleanly.
+func runNukeSequence(preSteps []string) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	eventsCh := make(chan string, 32)
+	shredDone := make(chan struct{})
+
+	go func() {
+		defer close(shredDone)
+		defer close(eventsCh)
+		_ = nukeShredFunc(func(step string) {
+			if step != "" {
+				eventsCh <- step
+			}
+		})
+	}()
+
+	opts := skull.NukeOptions(preSteps, eventsCh, shredDone)
+	opts.Writer = panicOut
+	_ = nukeAnimateFunc(ctx, opts)
+
+	// Safety guarantee: never exit before background disk shredding finishes 100%.
+	<-shredDone
+
+	_, _ = fmt.Fprint(panicOut, ansiClearScrollback)
+	_ = nukeCloseTerminalFunc()
 	panicExitFunc(0)
 }

@@ -333,8 +333,8 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 			"  /send <path>       Transfer a file to active peer\n" +
 			"  /accept            Accept an incoming file offer\n" +
 			"  /reject            Reject an incoming file offer\n" +
-			"  /panic             Emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)\n" +
-			"  /panic --shred     Emergency wipe AND shred/delete ~/.veil/ (incl. Tor logs/state) on disk"
+			"  /panic             Silent emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)\n" +
+			"  /nuke              Immediate vault self-destruct: wipe RAM/clipboard, shred ~/.veil/, play skull & close terminal"
 		m.appendSystem(helpText)
 		m.refreshChatViewport()
 		return true, tiCmd
@@ -444,12 +444,13 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 	}
 
 	if content == "/panic" {
-		executePanic(m, false)
+		executePanic(m)
 		return true, tea.Quit
 	}
 
-	if content == "/panic --shred" {
-		executePanic(m, true)
+	if content == "/nuke" {
+		m.nukePreSteps = prepareNukeSync(m)
+		m.nukePending = true
 		return true, tea.Quit
 	}
 

@@ -233,7 +233,7 @@ func TestPanicWipesVerboseHub(t *testing.T) {
 	m.showVerboseDrawer = true
 	m.syncVerboseViewport()
 
-	executePanic(&m, false)
+	executePanic(&m)
 
 	entries, dTx, dRx := diag.Default.Snapshot()
 	if len(entries) != 0 || dTx != 0 || dRx != 0 {

@@ -33,7 +33,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyMsg:
 		if msg.Type == tea.KeyF12 {
-			executePanic(&m, false)
+			executePanic(&m)
 			return m, tea.Quit
 		}
 		if msg.Type == tea.KeyCtrlC {

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -180,5 +181,25 @@ func TestLegacyVaultGuard(t *testing.T) {
 	}
 	if _, err := Create([]byte("pass")); !errors.Is(err, ErrLegacyVaultDetected) {
 		t.Fatalf("expected ErrLegacyVaultDetected, got %v", err)
+	}
+}
+
+func TestIsVeilManagedTorPathScope(t *testing.T) {
+	veilDir := filepath.Join(t.TempDir(), ".veil")
+	if !isVeilManagedTorPath(filepath.Join(veilDir, "tor-connect", "tor.exe"), veilDir) {
+		t.Fatalf("expected tor-connect/tor.exe inside veilDir to match")
+	}
+	if !isVeilManagedTorPath(filepath.Join(veilDir, "tor-listen", "tor"), veilDir) {
+		t.Fatalf("expected tor-listen/tor inside veilDir to match")
+	}
+	for _, outside := range []string{
+		filepath.Join(filepath.Dir(veilDir), "Tor Browser", "tor.exe"),
+		filepath.Join(veilDir, "veil.exe"),
+		filepath.Join(veilDir, "..", "tor.exe"),
+		"",
+	} {
+		if isVeilManagedTorPath(outside, veilDir) {
+			t.Fatalf("expected %q to be excluded from Veil-managed Tor termination", outside)
+		}
 	}
 }

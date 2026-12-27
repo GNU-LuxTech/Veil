@@ -119,12 +119,25 @@ func onlySelfExeRemains(dir, selfExe string) bool {
 // If the running veil.exe itself resides inside ~/.veil/, it skips self-deletion while still
 // shredding every data file and Tor subdirectory.
 func ShredVeilDir() error {
+	return ShredVeilDirWithProgress(nil)
+}
+
+// ShredVeilDirWithProgress performs the full ~/.veil/ shred and removal sequence while
+// invoking onEvent (when non-nil) immediately after each real artifact category is destroyed.
+func ShredVeilDirWithProgress(onEvent func(string)) error {
+	emit := func(msg string) {
+		if onEvent != nil && msg != "" {
+			onEvent(msg)
+		}
+	}
+
 	dir, err := ConfigDir()
 	if err != nil {
 		return err
 	}
 	dir = filepath.Clean(dir)
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		emit("NO LOCAL VAULT ON DISK (~/.veil/ ABSENT)")
 		return nil
 	}
 
@@ -132,29 +145,121 @@ func ShredVeilDir() error {
 		_ = os.Chdir(os.TempDir())
 	}
 
+	// Terminate any remaining Veil-owned tor.exe running strictly out of ~/.veil/
+	// (e.g. orphaned Tor daemons or a second local test instance) so Windows releases
+	// locks on tor.exe, lock, state, and tor.log before shredding.
+	if killed := terminateVeilTorProcesses(dir); killed > 0 {
+		emit("KILLED VEIL TOR PROCESS")
+	}
+
 	selfExe := resolveSelfExecutable()
 	selfInside := selfExe != "" && pathWithinDir(selfExe, dir)
 
-	var filesToRemove []string
+	var (
+		knownFiles  = map[string]string{} // lowercase basename -> full path
+		torFiles    []string
+		otherFiles  []string
+		hasTorSubdr bool
+	)
+
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			name := strings.ToLower(d.Name())
+			if name == "tor-listen" || name == "tor-connect" {
+				hasTorSubdr = true
+			}
 			return nil
 		}
 		if samePath(path, selfExe) {
 			return nil
 		}
-		filesToRemove = append(filesToRemove, path)
+		rel, rErr := filepath.Rel(dir, path)
+		if rErr == nil {
+			first := strings.ToLower(strings.Split(filepath.ToSlash(rel), "/")[0])
+			if first == "tor-listen" || first == "tor-connect" {
+				torFiles = append(torFiles, path)
+				return nil
+			}
+		}
+		base := strings.ToLower(filepath.Base(path))
+		switch base {
+		case "vault.key", "identity.key", "contacts.json", "canary.sha256":
+			if filepath.Dir(path) == dir {
+				knownFiles[base] = path
+				return nil
+			}
+		}
+		otherFiles = append(otherFiles, path)
 		return nil
 	})
 
-	for _, path := range filesToRemove {
-		base := strings.ToLower(filepath.Base(path))
-		parent := strings.ToLower(filepath.Base(filepath.Dir(path)))
-		if (base == "tor.exe" || base == "tor") && (parent == "tor-listen" || parent == "tor-connect") {
-			_ = os.Remove(path)
-			continue
+	// Shred known high-value vault artifacts in a crisp deterministic order.
+	knownOrder := []struct {
+		key   string
+		label string
+	}{
+		{"vault.key", "VAULT.KEY"},
+		{"identity.key", "IDENTITY.KEY"},
+		{"contacts.json", "CONTACTS.JSON"},
+		{"canary.sha256", "CANARY.SHA256"},
+	}
+	for _, item := range knownOrder {
+		if path, ok := knownFiles[item.key]; ok {
+			if err := ShredFile(path); err == nil {
+				emit("SHREDDED " + item.label)
+			} else {
+				emit("LOCKED: " + item.label)
+			}
 		}
-		_ = ShredFile(path)
+	}
+
+	torDirsGone := func() bool {
+		_, errL := os.Stat(filepath.Join(dir, "tor-listen"))
+		_, errC := os.Stat(filepath.Join(dir, "tor-connect"))
+		return os.IsNotExist(errL) && os.IsNotExist(errC)
+	}
+
+	// Shred/remove Tor session artifacts (tor.exe is unlinked directly; logs/state are overwritten).
+	if len(torFiles) > 0 || hasTorSubdr {
+		for _, path := range torFiles {
+			base := strings.ToLower(filepath.Base(path))
+			parent := strings.ToLower(filepath.Base(filepath.Dir(path)))
+			if (base == "tor.exe" || base == "tor") && (parent == "tor-listen" || parent == "tor-connect") {
+				_ = os.Remove(path)
+				continue
+			}
+			_ = ShredFile(path)
+		}
+		for attempt := 0; attempt < 10; attempt++ {
+			_ = os.RemoveAll(filepath.Join(dir, "tor-listen"))
+			_ = os.RemoveAll(filepath.Join(dir, "tor-connect"))
+			if torDirsGone() {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if torDirsGone() {
+			emit("REMOVED TOR ARTIFACTS")
+		} else {
+			emit("TOR ARTIFACTS STILL LOCKED")
+		}
+	}
+
+	if len(otherFiles) > 0 {
+		allRemoved := true
+		for _, path := range otherFiles {
+			if err := ShredFile(path); err != nil {
+				allRemoved = false
+			}
+		}
+		if allRemoved {
+			emit("SHREDDED REMAINING VAULT FILES")
+		} else {
+			emit("SOME VAULT FILES STILL LOCKED")
+		}
 	}
 
 	var lastErr error
@@ -164,6 +269,7 @@ func ShredVeilDir() error {
 		if !selfInside {
 			lastErr = os.RemoveAll(dir)
 			if _, statErr := os.Stat(dir); os.IsNotExist(statErr) {
+				emit("DELETED ~/.veil/ DIRECTORY")
 				return nil
 			}
 		} else {
@@ -177,6 +283,7 @@ func ShredVeilDir() error {
 				}
 			}
 			if onlySelfExeRemains(dir, selfExe) {
+				emit("PURGED ~/.veil/ (veil.exe KEPT)")
 				return nil
 			}
 		}
@@ -184,10 +291,13 @@ func ShredVeilDir() error {
 	}
 
 	if _, statErr := os.Stat(dir); os.IsNotExist(statErr) {
+		emit("DELETED ~/.veil/ DIRECTORY")
 		return nil
 	}
 	if selfInside && onlySelfExeRemains(dir, selfExe) {
+		emit("PURGED ~/.veil/ (veil.exe KEPT)")
 		return nil
 	}
+	emit("~/.veil/ LOCKED BY ANOTHER PROCESS")
 	return lastErr
 }

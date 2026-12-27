@@ -84,8 +84,8 @@ func main() {
 		fmt.Println("  /send <path>           Transfer a file to the active peer")
 		fmt.Println("  /accept                Accept an incoming file transfer")
 		fmt.Println("  /reject                Reject an incoming file transfer")
-		fmt.Println("  /panic                 Emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)")
-		fmt.Println("  /panic --shred         Emergency wipe AND shred/delete ~/.veil/ (incl. Tor logs/state) on disk")
+		fmt.Println("  /panic                 Silent emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)")
+		fmt.Println("  /nuke                  Immediate vault self-destruct: wipe RAM/clipboard, shred ~/.veil/, play skull & close terminal")
 		fmt.Println()
 	}
 
