@@ -1,0 +1,347 @@
+package tui
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/GNU-LuxTech/Veil/internal/diag"
+	"github.com/GNU-LuxTech/Veil/internal/protocol"
+	veiltor "github.com/GNU-LuxTech/Veil/internal/tor"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/cretz/bine/tor"
+)
+
+// fetchTorCircuitCmd runs veiltor.LogCircuitInfo asynchronously when verbose is active.
+func fetchTorCircuitCmd(t *tor.Tor, forceAll bool) tea.Cmd {
+	return func() tea.Msg {
+		veiltor.LogCircuitInfo(t, forceAll)
+		return diag.UpdateMsg{}
+	}
+}
+
+// fetchCircuitReportCmd runs a read-only Tor circuit query for /circuit [all] without changing verbose state.
+func fetchCircuitReportCmd(t *tor.Tor, showAll bool) tea.Cmd {
+	return func() tea.Msg {
+		lines, errLine := veiltor.QueryCircuitLines(t, false, showAll)
+		if errLine != "" {
+			lines = append(lines, errLine)
+			if diag.IsEnabled() {
+				diag.Warn("%s", errLine)
+			}
+		}
+		// Only mirror compact /circuit snapshots into the drawer so /circuit all never floods it.
+		if diag.IsEnabled() && !showAll {
+			for _, l := range lines {
+				if l == errLine {
+					continue
+				}
+				diag.Circuit("%s", l)
+			}
+		}
+		return circuitSnapshotMsg{lines: lines}
+	}
+}
+
+func startTorCmd(isServer bool) tea.Cmd {
+	return func() tea.Msg {
+		diag.Debug("starting embedded Tor daemon (isServer=%v)", isServer)
+		extractedExe, err := veiltor.Extract(isServer)
+		if err != nil {
+			return fatalErrorMsg{err: err, context: "Embedded Tor integrity check failed"}
+		}
+		diag.Debug("extracted tor.exe SHA-256 verified against embedded binary")
+		dataDir := veiltor.DataDir(isServer)
+		torConf := &tor.StartConf{
+			DataDir: dataDir,
+			ExePath: extractedExe,
+			ExtraArgs: []string{
+				"--quiet",
+				"--Log", "notice file " + filepath.Join(dataDir, "tor.log"),
+			},
+		}
+		ctx := context.Background()
+		t, err := tor.Start(ctx, torConf)
+		if err != nil {
+			return fatalErrorMsg{err: err, context: "Failed to start Tor daemon"}
+		}
+		diag.Info("Tor daemon ready")
+		veiltor.LogCircuitInfo(t, false)
+
+		return torStartedMsg{tor: t}
+	}
+}
+
+func createOnionCmd(t *tor.Tor, privateKey ed25519.PrivateKey) tea.Cmd {
+	return func() tea.Msg {
+		diag.Debug("requesting Tor v3 Onion Service creation (Ed25519 key)")
+		listenCtx, listenCancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer listenCancel()
+		onion, err := t.Listen(listenCtx, &tor.ListenConf{
+			RemotePorts: []int{7777},
+			Key:         privateKey,
+			Version3:    true,
+		})
+		if err != nil {
+			return fatalErrorMsg{err: err, context: "Failed to create Onion Service"}
+		}
+		diag.Info("onion service live: %s.onion", onion.ID)
+		diag.Info("waiting for incoming connection on port 7777")
+		return onionCreatedMsg{onion: onion}
+	}
+}
+
+func acceptConnectionCmd(onion *tor.OnionService, privateKey ed25519.PrivateKey) tea.Cmd {
+	return func() tea.Msg {
+		conn, err := onion.Accept()
+		if err != nil {
+			return fatalErrorMsg{err: err, context: "Failed to accept connection"}
+		}
+		hs, err := protocol.PerformHandshake(conn, true, privateKey)
+		if err != nil {
+			conn.Close()
+			return fatalErrorMsg{err: err, context: "Handshake failed"}
+		}
+		return incomingConnectionMsg{
+			conn:           conn,
+			sess:           hs.Session,
+			peerAddress:    hs.PeerAddress,
+			sasCode:        hs.SASCode,
+			hexFingerprint: hs.HexFingerprint,
+			peerPubB64:     hs.PeerPubB64,
+		}
+	}
+}
+
+func dialPeerCmd(t *tor.Tor, targetAddress string, privateKey ed25519.PrivateKey) tea.Cmd {
+	return func() tea.Msg {
+		diag.Debug("dialing %s.onion through Tor SOCKS proxy", targetAddress)
+		dialCtx, dialCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer dialCancel()
+		dialer, err := t.Dialer(dialCtx, nil)
+		if err != nil {
+			return fatalErrorMsg{err: err, context: "Failed to get tor dialer"}
+		}
+		conn, err := dialer.DialContext(dialCtx, "tcp", targetAddress+".onion:7777")
+		if err != nil {
+			return fatalErrorMsg{err: err, context: "Connection failed"}
+		}
+		diag.Debug("TCP stream established through Tor circuit → beginning handshake")
+		hs, err := protocol.PerformHandshake(conn, false, privateKey)
+		if err != nil {
+			conn.Close()
+			return fatalErrorMsg{err: err, context: "Handshake failed"}
+		}
+		if hs.PeerAddress != targetAddress {
+			conn.Close()
+			return fatalErrorMsg{
+				err:     fmt.Errorf("expected %s, got %s", targetAddress, hs.PeerAddress),
+				context: "MITM DETECTED!",
+			}
+		}
+		diag.Debug("waiting for peer acceptance signal...")
+		status := make([]byte, 1)
+		if _, err := io.ReadFull(conn, status); err != nil {
+			conn.Close()
+			return fatalErrorMsg{err: err, context: "Dropped while waiting for peer acceptance"}
+		}
+		if status[0] == 0x00 {
+			conn.Close()
+			return fatalErrorMsg{err: fmt.Errorf("connection rejected by peer"), context: "Peer rejected connection"}
+		}
+		diag.Info("peer accepted → session active")
+		return connectedMsg{
+			conn:           conn,
+			sess:           hs.Session,
+			peerAddress:    hs.PeerAddress,
+			sasCode:        hs.SASCode,
+			hexFingerprint: hs.HexFingerprint,
+			peerPubB64:     hs.PeerPubB64,
+		}
+	}
+}
+
+func formatSize(bytes int64) string {
+	const (
+		KB = 1024
+		MB = 1024 * KB
+		GB = 1024 * MB
+	)
+	switch {
+	case bytes >= GB:
+		return fmt.Sprintf("%.2f GB", float64(bytes)/float64(GB))
+	case bytes >= MB:
+		return fmt.Sprintf("%.2f MB", float64(bytes)/float64(MB))
+	case bytes >= KB:
+		return fmt.Sprintf("%.1f KB", float64(bytes)/float64(KB))
+	default:
+		return fmt.Sprintf("%d B", bytes)
+	}
+}
+
+func renderProgressBar(transferred, total int64, startTime time.Time, isSending bool) string {
+	if total <= 0 {
+		total = 1
+	}
+	if transferred < 0 {
+		transferred = 0
+	}
+
+	pct := float64(transferred) / float64(total) * 100.0
+	if math.IsNaN(pct) || pct < 0.0 {
+		pct = 0.0
+	}
+	if pct > 100.0 {
+		pct = 100.0
+	}
+
+	barLen := 20
+	filled := int(pct / 100.0 * float64(barLen))
+	if filled < 0 {
+		filled = 0
+	}
+	if filled > barLen {
+		filled = barLen
+	}
+
+	unfilled := barLen - filled
+	if unfilled < 0 {
+		unfilled = 0
+	}
+
+	bar := strings.Repeat("█", filled) + strings.Repeat("░", unfilled)
+
+	elapsed := time.Since(startTime).Seconds()
+	var speed float64
+	if elapsed > 0 {
+		speed = float64(transferred) / elapsed
+	}
+
+	remainingBytes := total - transferred
+	if remainingBytes < 0 {
+		remainingBytes = 0
+	}
+
+	var etaSec int
+	if speed > 0 && remainingBytes > 0 {
+		etaSec = int(float64(remainingBytes) / speed)
+	}
+
+	direction := "Downloading"
+	if isSending {
+		direction = "Uploading"
+	}
+
+	return fmt.Sprintf("┃ [%s] %5.1f%% | %s / %s | %s/s | ETA %02d:%02d (%s)",
+		bar, pct, formatSize(transferred), formatSize(total), formatSize(int64(speed)), etaSec/60, etaSec%60, direction)
+}
+
+func sendFileChunksCmd(sess *protocol.SessionConn, filePath string, ch chan fileProgressMsg) tea.Cmd {
+	go func() {
+		f, err := os.Open(filePath)
+		if err != nil {
+			ch <- fileProgressMsg{err: err}
+			return
+		}
+		defer f.Close()
+
+		info, err := f.Stat()
+		if err != nil {
+			ch <- fileProgressMsg{err: err}
+			return
+		}
+
+		total := info.Size()
+		buf := make([]byte, protocol.FileChunkSize)
+		var sent int64
+
+		for {
+			n, readErr := f.Read(buf)
+			if n > 0 {
+				if err := sess.SendFrame(protocol.MsgTypeFileChunk, buf[:n]); err != nil {
+					ch <- fileProgressMsg{err: err}
+					return
+				}
+				sent += int64(n)
+				ch <- fileProgressMsg{transferred: sent, total: total, isSending: true, done: sent >= total}
+			}
+			if readErr != nil {
+				if readErr == io.EOF {
+					if sent < total {
+						ch <- fileProgressMsg{transferred: total, total: total, isSending: true, done: true}
+					}
+				} else {
+					ch <- fileProgressMsg{err: readErr}
+				}
+				break
+			}
+		}
+	}()
+	return waitForProgressMsg(ch)
+}
+
+func waitForProgressMsg(ch chan fileProgressMsg) tea.Cmd {
+	return func() tea.Msg {
+		return <-ch
+	}
+}
+
+func startReader(sess *protocol.SessionConn) chatStream {
+	ch := make(chan chatMsg)
+	if sess == nil {
+		return chatStream{ch: ch}
+	}
+	go func() {
+		for {
+			msgType, payload, err := sess.ReadFrame()
+			if err != nil {
+				if errors.Is(err, protocol.ErrFrameTampered) {
+					ch <- chatMsg{content: "[Decryption failed — tampering detected?]", system: true}
+					continue
+				}
+				sess.StopCoverTraffic()
+				ch <- chatMsg{content: "[Connection dropped by peer]", system: true, dropped: true}
+				return
+			}
+
+			switch msgType {
+			case protocol.MsgTypeDummy:
+				// Cover traffic — silently discard.
+				continue
+
+			case protocol.MsgTypeChat:
+				ch <- chatMsg{content: string(payload), system: false}
+
+			case protocol.MsgTypeFileOffer:
+				var offer protocol.FileOfferPayload
+				if err := json.Unmarshal(payload, &offer); err == nil {
+					ch <- chatMsg{fileOffer: &offer}
+				}
+
+			case protocol.MsgTypeFileResponse:
+				if len(payload) > 0 {
+					accepted := payload[0] == 0x01
+					ch <- chatMsg{fileResponse: &accepted}
+				}
+
+			case protocol.MsgTypeFileChunk:
+				ch <- chatMsg{fileChunk: payload}
+			}
+		}
+	}()
+	return chatStream{ch: ch}
+}
+
+func waitForChatMsg(sub chatStream) tea.Cmd {
+	return func() tea.Msg {
+		return <-sub.ch
+	}
+}

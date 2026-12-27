@@ -1,0 +1,711 @@
+package tui
+
+import (
+	"bytes"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/GNU-LuxTech/Veil/internal/crypto"
+	"github.com/GNU-LuxTech/Veil/internal/diag"
+	"github.com/GNU-LuxTech/Veil/internal/vault"
+	"github.com/charmbracelet/bubbles/textarea"
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Global keybinds & window resize
+	switch msg := msg.(type) {
+	case diag.UpdateMsg:
+		m.syncVerboseViewport()
+		return m, nil
+
+	case splashTickMsg:
+		if m.state == StateSplash {
+			m.state = m.nextState
+			m.recalcLayout()
+			if m.state == StateLoading {
+				m.syncVerboseViewport()
+				return m, tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
+			}
+			if m.state == StateCreatePassphrase || m.state == StateEnterPassphrase || m.state == StateChangePassphrase {
+				return m, textinput.Blink
+			}
+			return m, nil
+		}
+
+	case tea.KeyMsg:
+		if msg.Type == tea.KeyF12 {
+			executePanic(&m, false)
+			return m, tea.Quit
+		}
+		if msg.Type == tea.KeyCtrlC {
+			if m.sess != nil {
+				m.sess.StopCoverTraffic()
+			}
+			crypto.WipeBytes(m.rootKey)
+			crypto.WipeBytes(m.myIdentity)
+			crypto.WipeBytes(m.tempPassBuf)
+			crypto.WipeBytes(m.changePassCurBuf)
+			crypto.WipeBytes(m.changePassNewBuf)
+			diag.Default.Wipe()
+			if m.t != nil {
+				m.t.Close()
+			}
+			return m, tea.Quit
+		}
+		if msg.Type == tea.KeyCtrlL {
+			cmd := m.toggleVerboseDrawerVisibility()
+			return m, cmd
+		}
+	case tea.WindowSizeMsg:
+		m.windowWidth = msg.Width
+		m.windowHeight = msg.Height
+		m.recalcLayout()
+		m.refreshChatViewport()
+		m.syncVerboseViewport()
+	}
+
+	// State-machine updates
+	switch m.state {
+
+	case StateCreatePassphrase:
+		var cmd tea.Cmd
+		m.passphraseInput, cmd = m.passphraseInput.Update(msg)
+		switch msg := msg.(type) {
+		case tea.KeyMsg:
+			if msg.Type == tea.KeyEnter {
+				val := m.passphraseInput.Value()
+				m.passphraseInput.SetValue("")
+				if val == "" {
+					return m, nil
+				}
+				passBytes := []byte(val)
+				if !m.confirmMode {
+					crypto.WipeBytes(m.tempPassBuf)
+					m.tempPassBuf = passBytes
+					m.confirmMode = true
+					m.passphraseInput.Placeholder = "Confirm Password"
+					m.passphraseErr = ""
+					return m, nil
+				}
+				matched := bytes.Equal(passBytes, m.tempPassBuf)
+				crypto.WipeBytes(passBytes)
+				if !matched {
+					crypto.WipeBytes(m.tempPassBuf)
+					m.tempPassBuf = nil
+					m.passphraseErr = "Passwords do not match. Try again."
+					m.confirmMode = false
+					m.passphraseInput.Placeholder = "Password"
+					return m, nil
+				}
+				rootKey, err := vault.Create(m.tempPassBuf) // wipes m.tempPassBuf
+				m.tempPassBuf = nil
+				if err != nil {
+					m.state = StateFatalError
+					m.fatalError = "Failed to initialize encrypted vault: " + err.Error()
+					return m, nil
+				}
+				priv, _, err := vault.LoadOrCreateEncryptedIdentity(rootKey)
+				if err != nil {
+					crypto.WipeBytes(rootKey)
+					m.state = StateFatalError
+					m.fatalError = "Failed to create encrypted identity: " + err.Error()
+					return m, nil
+				}
+				contacts, err := vault.LoadContacts(rootKey)
+				if err != nil {
+					crypto.WipeBytes(rootKey)
+					crypto.WipeBytes(priv)
+					m.state = StateFatalError
+					m.fatalError = "Failed to initialize encrypted contacts: " + err.Error()
+					return m, nil
+				}
+				m.rootKey = rootKey
+				m.myIdentity = priv
+				m.contacts = contacts
+				m.confirmMode = false
+				m.passphraseErr = ""
+				diag.Info("vault.key created and identity/contacts encrypted via HKDF-SHA256")
+				if m.isServer || m.peerAddress != "" {
+					m.state = StateLoading
+					m.recalcLayout()
+					m.syncVerboseViewport()
+					return m, tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
+				}
+				m.state = StateMainMenu
+				return m, nil
+			}
+		}
+		return m, cmd
+
+	case StateEnterPassphrase:
+		var cmd tea.Cmd
+		m.passphraseInput, cmd = m.passphraseInput.Update(msg)
+		switch msg := msg.(type) {
+		case tea.KeyMsg:
+			if msg.Type == tea.KeyEnter {
+				val := m.passphraseInput.Value()
+				m.passphraseInput.SetValue("")
+				if val == "" {
+					return m, nil
+				}
+				rootKey, err := vault.Unlock([]byte(val)) // wipes copy
+				if err != nil {
+					m.passphraseErr = "Incorrect passphrase. Please try again."
+					return m, nil
+				}
+				priv, rotated, err := vault.LoadOrCreateEncryptedIdentity(rootKey)
+				if err != nil {
+					crypto.WipeBytes(rootKey)
+					m.state = StateFatalError
+					m.fatalError = "Failed to unlock identity.key: " + err.Error()
+					return m, nil
+				}
+				contacts, err := vault.LoadContacts(rootKey)
+				if err != nil {
+					crypto.WipeBytes(rootKey)
+					crypto.WipeBytes(priv)
+					m.state = StateFatalError
+					m.fatalError = "Failed to decrypt contacts.json: " + err.Error()
+					return m, nil
+				}
+				m.rootKey = rootKey
+				m.myIdentity = priv
+				m.contacts = contacts
+				m.passphraseErr = ""
+				diag.Info("vault.key unlocked (%d contacts loaded)", len(contacts))
+				if rotated {
+					diag.Info("identity.key rotated — generated new Ed25519 .onion keypair")
+					m.menuStatusMsg = cmdStyle.Render("✓ identity.key was missing — generated a new .onion identity (contacts preserved).")
+				}
+				if m.isServer || m.peerAddress != "" {
+					m.state = StateLoading
+					m.recalcLayout()
+					m.syncVerboseViewport()
+					return m, tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
+				}
+				m.state = StateMainMenu
+				return m, nil
+			}
+		}
+		return m, cmd
+
+	case StateChangePassphrase:
+		var cmd tea.Cmd
+		m.passphraseInput, cmd = m.passphraseInput.Update(msg)
+		switch msg := msg.(type) {
+		case tea.KeyMsg:
+			if msg.Type == tea.KeyEsc {
+				crypto.WipeBytes(m.changePassCurBuf)
+				crypto.WipeBytes(m.changePassNewBuf)
+				m.changePassCurBuf = nil
+				m.changePassNewBuf = nil
+				m.changePassStep = 0
+				m.passphraseErr = ""
+				m.passphraseInput.SetValue("")
+				m.passphraseInput.Placeholder = "Password"
+				if m.changePassFromMenu {
+					m.state = StateMainMenu
+					return m, nil
+				}
+				crypto.WipeBytes(m.rootKey)
+				return m, tea.Quit
+			}
+			if msg.Type == tea.KeyEnter {
+				val := m.passphraseInput.Value()
+				m.passphraseInput.SetValue("")
+				if val == "" {
+					return m, nil
+				}
+				passBuf := []byte(val)
+				switch m.changePassStep {
+				case 0:
+					checkBuf := append([]byte(nil), passBuf...)
+					rk, err := vault.Unlock(checkBuf) // wipes checkBuf
+					if err != nil {
+						crypto.WipeBytes(passBuf)
+						m.passphraseErr = "Current passphrase is incorrect."
+						return m, nil
+					}
+					crypto.WipeBytes(rk)
+					crypto.WipeBytes(m.changePassCurBuf)
+					m.changePassCurBuf = passBuf
+					m.changePassStep = 1
+					m.passphraseErr = ""
+					m.passphraseInput.Placeholder = "New Passphrase"
+					return m, nil
+				case 1:
+					crypto.WipeBytes(m.changePassNewBuf)
+					m.changePassNewBuf = passBuf
+					m.changePassStep = 2
+					m.passphraseErr = ""
+					m.passphraseInput.Placeholder = "Confirm New Passphrase"
+					return m, nil
+				case 2:
+					matched := bytes.Equal(passBuf, m.changePassNewBuf)
+					crypto.WipeBytes(passBuf)
+					if !matched {
+						crypto.WipeBytes(m.changePassNewBuf)
+						m.changePassNewBuf = nil
+						m.changePassStep = 1
+						m.passphraseErr = "New passphrases do not match. Try again."
+						m.passphraseInput.Placeholder = "New Passphrase"
+						return m, nil
+					}
+					rk, err := vault.Rewrap(m.changePassCurBuf, m.changePassNewBuf) // wipes both
+					m.changePassCurBuf = nil
+					m.changePassNewBuf = nil
+					m.changePassStep = 0
+					m.passphraseInput.Placeholder = "Password"
+					if err != nil {
+						m.passphraseErr = "Failed to update passphrase: " + err.Error()
+						return m, nil
+					}
+					m.passphraseErr = ""
+					if m.changePassFromMenu {
+						crypto.WipeBytes(m.rootKey)
+						m.rootKey = rk
+						m.menuStatusMsg = cmdStyle.Render("✓ Master passphrase updated (vault.key re-wrapped; identity & contacts untouched).")
+						m.state = StateMainMenu
+						return m, nil
+					}
+					crypto.WipeBytes(rk)
+					fmt.Println("Master passphrase updated successfully (vault.key re-wrapped).")
+					return m, tea.Quit
+				}
+			}
+		}
+		return m, cmd
+
+	case StateMainMenu:
+		switch msg := msg.(type) {
+		case tea.KeyMsg:
+			if msg.Type == tea.KeyEnter {
+				i, ok := m.list.SelectedItem().(menuItem)
+				if ok && i == "Host a Chat (Listen)" {
+					m.menuStatusMsg = ""
+					m.isServer = true
+					m.state = StateLoading
+					m.recalcLayout()
+					m.syncVerboseViewport()
+					m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
+					return m, tea.Batch(m.spinner.Tick, startTorCmd(true))
+				} else if ok && i == "Join a Chat (Connect)" {
+					m.menuStatusMsg = ""
+					m.isServer = false
+					m.state = StateInputAddress
+					contactsH := m.windowHeight/2 - 4
+					if contactsH < 3 {
+						contactsH = 3
+					}
+					m.contactsList = buildContactsList(m.contacts, m.windowWidth-4, contactsH)
+					m.joinFocusList = len(m.contacts) > 0
+					m.textinput.SetValue("")
+					return m, nil
+				} else if ok && i == "Change Master Passphrase" && !m.burnerMode {
+					m.menuStatusMsg = ""
+					m.changePassFromMenu = true
+					m.changePassStep = 0
+					m.passphraseErr = ""
+					m.passphraseInput.SetValue("")
+					m.passphraseInput.Placeholder = "Current Passphrase"
+					m.passphraseInput.Focus()
+					m.state = StateChangePassphrase
+					return m, textinput.Blink
+				}
+			}
+		}
+		var cmd tea.Cmd
+		m.list, cmd = m.list.Update(msg)
+		return m, cmd
+
+	// ── ADDRESS / CONTACTS INPUT ────────────────────────────────────────────────
+	case StateInputAddress:
+		switch msg := msg.(type) {
+		case tea.KeyMsg:
+			// ── Nickname sub-prompt (Ctrl+S flow) ─────────────────────────
+			if m.joinSavingContact {
+				switch msg.Type {
+				case tea.KeyEsc:
+					m.joinSavingContact = false
+					m.joinNickInput.SetValue("")
+					m.joinStatusMsg = ""
+					return m, nil
+				case tea.KeyEnter:
+					nick := strings.TrimSpace(m.joinNickInput.Value())
+					addr := strings.TrimSuffix(strings.TrimSpace(m.textinput.Value()), ".onion")
+					if nick == "" {
+						m.joinStatusMsg = "Nickname cannot be empty."
+					} else if addr == "" {
+						m.joinStatusMsg = "Address cannot be empty."
+					} else if err := vault.AddContact(m.rootKey, nick, addr, "", false); err != nil {
+						m.joinStatusMsg = "Error: " + err.Error()
+					} else {
+						m.contacts[strings.ToLower(nick)] = vault.Contact{Name: nick, Address: addr, Verified: false}
+						contactsH := m.windowHeight/2 - 4
+						if contactsH < 3 {
+							contactsH = 3
+						}
+						m.contactsList = buildContactsList(m.contacts, m.windowWidth-4, contactsH)
+						m.joinSavingContact = false
+						m.joinNickInput.SetValue("")
+						m.textinput.SetValue("")
+						m.joinFocusList = true
+						suffix := ""
+						if m.burnerMode {
+							suffix = " (RAM only — burner mode)"
+						}
+						m.joinStatusMsg = cmdStyle.Render("✓ Saved contact: \"" + nick + "\" → " + addr + ".onion" + suffix)
+					}
+					return m, nil
+				default:
+					var cmd tea.Cmd
+					m.joinNickInput, cmd = m.joinNickInput.Update(msg)
+					return m, cmd
+				}
+			}
+
+			switch msg.Type {
+			case tea.KeyEsc:
+				m.state = StateMainMenu
+				m.joinStatusMsg = ""
+				return m, nil
+
+			case tea.KeyTab:
+				if len(m.contacts) > 0 {
+					m.joinFocusList = !m.joinFocusList
+					m.joinStatusMsg = ""
+					return m, nil
+				}
+
+			case tea.KeyEnter:
+				var targetAddress string
+				if m.joinFocusList {
+					if item, ok := m.contactsList.SelectedItem().(contactItem); ok {
+						targetAddress = item.address
+					}
+				} else {
+					targetAddress = strings.TrimSuffix(strings.TrimSpace(m.textinput.Value()), ".onion")
+				}
+				if targetAddress != "" {
+					m.peerAddress = targetAddress
+					m.state = StateLoading
+					m.recalcLayout()
+					m.syncVerboseViewport()
+					m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
+					return m, tea.Batch(m.spinner.Tick, startTorCmd(false))
+				}
+
+			default:
+				// Ctrl+D — delete selected contact (list must be focused)
+				if msg.String() == "ctrl+d" && m.joinFocusList {
+					if item, ok := m.contactsList.SelectedItem().(contactItem); ok {
+						if err := vault.RemoveContact(m.rootKey, item.name); err != nil {
+							m.joinStatusMsg = "Error: " + err.Error()
+						} else {
+							delete(m.contacts, strings.ToLower(item.name))
+							contactsH := m.windowHeight/2 - 4
+							if contactsH < 3 {
+								contactsH = 3
+							}
+							m.contactsList = buildContactsList(m.contacts, m.windowWidth-4, contactsH)
+							if len(m.contacts) == 0 {
+								m.joinFocusList = false
+							}
+							m.joinStatusMsg = cmdStyle.Render("✓ Deleted contact \"" + item.name + "\"")
+						}
+					}
+					return m, nil
+				}
+				// Ctrl+S — save address as contact (input must be focused)
+				if msg.String() == "ctrl+s" && !m.joinFocusList {
+					addr := strings.TrimSuffix(strings.TrimSpace(m.textinput.Value()), ".onion")
+					if addr == "" {
+						m.joinStatusMsg = "Paste an address first."
+					} else {
+						m.joinSavingContact = true
+						m.joinNickInput.SetValue("")
+						m.joinNickInput.Focus()
+						m.joinStatusMsg = ""
+					}
+					return m, textinput.Blink
+				}
+			}
+		}
+		if m.joinFocusList {
+			var cmd tea.Cmd
+			m.contactsList, cmd = m.contactsList.Update(msg)
+			return m, cmd
+		}
+		var cmd tea.Cmd
+		m.textinput, cmd = m.textinput.Update(msg)
+		return m, cmd
+
+	// ── LOADING ─────────────────────────────────────────────────────────────────
+	case StateLoading:
+		var cmd tea.Cmd
+		m.spinner, cmd = m.spinner.Update(msg)
+
+		switch msg := msg.(type) {
+		case tea.KeyMsg:
+			if m.showVerboseDrawer && m.handleVerboseScroll(msg) {
+				return m, cmd
+			}
+			if m.isServer && m.onion != nil && strings.ToLower(msg.String()) == "c" {
+				if err := copyClipboardFunc(m.onion.ID + ".onion"); err != nil {
+					m.copyStatusMsg = ErrorStyle.Render("Clipboard copy failed: " + err.Error())
+				} else {
+					m.copyStatusMsg = cmdStyle.Render("✓ Copied .onion safely (excluded from Win+V & Cloud Clipboard)")
+					diag.Info("copied own .onion address safely to clipboard (Win+V & Cloud Clipboard excluded)")
+				}
+				return m, cmd
+			}
+
+		case torStartedMsg:
+			m.t = msg.tor
+			if m.isServer {
+				m.loadingMsg = "Creating Onion Service..."
+				return m, tea.Batch(cmd, createOnionCmd(m.t, m.myIdentity))
+			}
+			m.loadingMsg = "Connecting to " + m.peerAddress + ".onion..."
+			return m, tea.Batch(cmd, dialPeerCmd(m.t, m.peerAddress, m.myIdentity))
+
+		case onionCreatedMsg:
+			m.onion = msg.onion
+			m.copyStatusMsg = ""
+			m.loadingMsg = "Listening at " + msg.onion.ID + ".onion\nWaiting for connections..."
+			cmds := []tea.Cmd{cmd, acceptConnectionCmd(msg.onion, m.myIdentity)}
+			if diag.IsEnabled() && m.t != nil {
+				cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
+			}
+			return m, tea.Batch(cmds...)
+
+		case incomingConnectionMsg:
+			m.conn = msg.conn
+			m.sess = msg.sess
+			m.peerAddress = msg.peerAddress
+			m.sasCode = msg.sasCode
+			m.hexFingerprint = msg.hexFingerprint
+			m.peerPubB64 = msg.peerPubB64
+			m.keyMismatchDetected = false
+			m.peerVerified = false
+			m.copyStatusMsg = ""
+
+			// Check if incoming peer matches a contact
+			if c := vault.LookupContact(m.contacts, m.peerAddress); c != nil {
+				m.peerNick = c.Name
+				if c.PubKey != "" && c.PubKey != m.peerPubB64 {
+					m.keyMismatchDetected = true
+					m.state = StateKeyMismatchWarning
+					m.recalcLayout()
+					diag.Warn("SECURITY WARNING: peer Ed25519 key does not match pinned contact %q", c.Name)
+					return m, nil
+				}
+				if c.Verified && (c.PubKey == "" || c.PubKey == m.peerPubB64) {
+					m.peerVerified = true
+				}
+			}
+
+			if m.autoAccept && m.peerNick != "" {
+				if _, err := m.conn.Write([]byte{0x01}); err != nil {
+					m.conn.Close()
+					m.conn = nil
+					m.sess = nil
+					m.state = StateFatalError
+					m.fatalError = "Failed to send acceptance signal: " + err.Error()
+					return m, nil
+				}
+				m.enterChatReset()
+				m.appendSystem(fmt.Sprintf("Auto-accepted connection from %s (%s.onion)", m.peerNick, m.peerAddress))
+				if m.peerVerified {
+					m.appendSystem(cmdStyle.Render("✓ Peer identity: VERIFIED"))
+				} else {
+					m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
+				}
+				m.refreshChatViewport()
+				if m.sess != nil {
+					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
+				}
+				m.chatSub = startReader(m.sess)
+				cmds := []tea.Cmd{cmd, waitForChatMsg(m.chatSub), textarea.Blink}
+				if diag.IsEnabled() && m.t != nil {
+					cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
+				}
+				return m, tea.Batch(cmds...)
+			}
+			m.state = StatePrompt
+			m.recalcLayout()
+			return m, nil
+
+		case connectedMsg:
+			m.conn = msg.conn
+			m.sess = msg.sess
+			m.peerAddress = msg.peerAddress
+			m.sasCode = msg.sasCode
+			m.hexFingerprint = msg.hexFingerprint
+			m.peerPubB64 = msg.peerPubB64
+			m.keyMismatchDetected = false
+			m.peerVerified = false
+			m.copyStatusMsg = ""
+
+			// Check if connected peer is in contacts
+			if c := vault.LookupContact(m.contacts, m.peerAddress); c != nil {
+				m.peerNick = c.Name
+				if c.PubKey != "" && c.PubKey != m.peerPubB64 {
+					m.keyMismatchDetected = true
+					m.state = StateKeyMismatchWarning
+					m.recalcLayout()
+					diag.Warn("SECURITY WARNING: peer Ed25519 key does not match pinned contact %q", c.Name)
+					return m, nil
+				}
+				if c.Verified && (c.PubKey == "" || c.PubKey == m.peerPubB64) {
+					m.peerVerified = true
+				}
+			}
+
+			m.enterChatReset()
+			m.appendSystem("Connected to " + m.peerAddress + ".onion")
+			if m.peerVerified {
+				m.appendSystem(cmdStyle.Render("✓ Session established. Peer identity: VERIFIED"))
+			} else {
+				m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
+			}
+			m.refreshChatViewport()
+			if m.sess != nil {
+				m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
+			}
+			m.chatSub = startReader(m.sess)
+			cmds := []tea.Cmd{cmd, waitForChatMsg(m.chatSub), textarea.Blink}
+			if diag.IsEnabled() && m.t != nil {
+				cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
+			}
+			return m, tea.Batch(cmds...)
+
+		case fatalErrorMsg:
+			m.state = StateFatalError
+			m.fatalError = fmt.Sprintf("%s\n%v", msg.context, msg.err)
+			return m, nil
+		}
+		return m, cmd
+
+	// ── ACCEPT / REJECT PROMPT ──────────────────────────────────────────────────
+	case StatePrompt:
+		switch msg := msg.(type) {
+		case tea.KeyMsg:
+			if m.showVerboseDrawer && m.handleVerboseScroll(msg) {
+				return m, nil
+			}
+			val := strings.ToLower(msg.String())
+			if val == "y" {
+				m.conn.Write([]byte{0x01})
+				m.messages = []string{}
+				m.enterChatReset()
+				m.appendSystem("E2EE session established with " + m.peerDisplayName() + ". Type /add <name> to save this contact.")
+				m.refreshChatViewport()
+				diag.Info("incoming connection accepted → session active")
+				if m.sess != nil {
+					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
+				}
+				m.chatSub = startReader(m.sess)
+				cmds := []tea.Cmd{waitForChatMsg(m.chatSub), textarea.Blink}
+				if diag.IsEnabled() && m.t != nil {
+					cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
+				}
+				return m, tea.Batch(cmds...)
+			} else if val == "n" || msg.Type == tea.KeyEsc {
+				m.conn.Write([]byte{0x00})
+				if m.sess != nil {
+					m.sess.StopCoverTraffic()
+					m.sess = nil
+				}
+				m.conn.Close()
+				m.state = StateLoading
+				m.recalcLayout()
+				diag.Info("incoming connection rejected")
+				m.loadingMsg = "Connection rejected.\nListening at " + m.onion.ID + ".onion\nWaiting for connections..."
+				return m, tea.Batch(m.spinner.Tick, acceptConnectionCmd(m.onion, m.myIdentity))
+			}
+		}
+		return m, nil
+
+	// ── CHAT ────────────────────────────────────────────────────────────────────
+	case StateChat:
+		return m.updateChat(msg)
+
+	// ── KEY MISMATCH WARNING ──────────────────────────────────────────────────
+	case StateKeyMismatchWarning:
+		if msg, ok := msg.(tea.KeyMsg); ok {
+			if m.showVerboseDrawer && m.handleVerboseScroll(msg) {
+				return m, nil
+			}
+			switch msg.String() {
+			case "n", "N", "esc":
+				if m.sess != nil {
+					m.sess.StopCoverTraffic()
+					m.sess = nil
+				}
+				if m.conn != nil {
+					if m.isServer {
+						_, _ = m.conn.Write([]byte{0x00})
+					}
+					m.conn.Close()
+					m.conn = nil
+				}
+				m.state = StateMainMenu
+				m.chatFocus = FocusInput
+				m.recalcLayout()
+				diag.Warn("aborted session after key mismatch warning")
+				return m, nil
+			case "y", "Y", "enter":
+				if m.isServer && m.conn != nil {
+					if _, err := m.conn.Write([]byte{0x01}); err != nil {
+						m.conn.Close()
+						m.conn = nil
+						m.sess = nil
+						m.state = StateFatalError
+						m.fatalError = "Failed to send acceptance signal: " + err.Error()
+						return m, nil
+					}
+				}
+				m.peerVerified = false
+				m.enterChatReset()
+				diag.Warn("user proceeded UNVERIFIED after key mismatch warning")
+				m.appendSystem(ErrorStyle.Render("⚠ CONTINUED UNVERIFIED AFTER KEY MISMATCH WARNING!"))
+				m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
+				m.refreshChatViewport()
+				if m.sess != nil {
+					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
+				}
+				m.chatSub = startReader(m.sess)
+				cmds := []tea.Cmd{waitForChatMsg(m.chatSub), textarea.Blink}
+				if diag.IsEnabled() && m.t != nil {
+					cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
+				}
+				return m, tea.Batch(cmds...)
+			}
+		}
+		return m, nil
+
+	// ── FATAL ERROR ─────────────────────────────────────────────────────────────
+	case StateFatalError:
+		if msg, ok := msg.(tea.KeyMsg); ok {
+			if m.showVerboseDrawer && m.handleVerboseScroll(msg) {
+				return m, nil
+			}
+			if msg.Type == tea.KeyEsc {
+				if m.t != nil {
+					m.t.Close()
+					m.t = nil
+				}
+				m.state = StateMainMenu
+				m.chatFocus = FocusInput
+				m.recalcLayout()
+				return m, nil
+			}
+		}
+	}
+
+	return m, nil
+}

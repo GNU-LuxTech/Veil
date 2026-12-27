@@ -37,7 +37,7 @@ jobs:
         run: go test -race ./...
 
       - name: Build veil.exe
-        run: go build -o veil.exe .
+        run: go build -o veil.exe ./cmd/veil
 
       - name: Generate SHA256SUMS
         shell: pwsh

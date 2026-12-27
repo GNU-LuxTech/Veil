@@ -1,4 +1,4 @@
-package main
+package vault
 
 import (
 	"encoding/json"
@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/GNU-LuxTech/Veil/internal/crypto"
 )
 
 // Contact holds details about a saved contact, including verification status and pinned identity public key.
@@ -16,64 +18,9 @@ type Contact struct {
 	Verified bool   `json:"verified"`
 }
 
-// veilDirOverride lets unit tests redirect ~/.veil/ storage into a temp directory.
-var veilDirOverride string
-
-// veilConfigDir returns the active Veil configuration directory (~/.veil or test override).
-func veilConfigDir() (string, error) {
-	if veilDirOverride != "" {
-		return veilDirOverride, nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".veil"), nil
-}
-
-// atomicWriteFile writes data to path via a temp file in the same directory,
-// syncing and enforcing permissions before renaming into place.
-func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return fmt.Errorf("failed to create directory: %w", err)
-	}
-	tmp, err := os.CreateTemp(dir, ".veil-tmp-*")
-	if err != nil {
-		return fmt.Errorf("failed to create temp file: %w", err)
-	}
-	tmpPath := tmp.Name()
-	cleanup := func() { _ = os.Remove(tmpPath) }
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return fmt.Errorf("failed to write temp file: %w", err)
-	}
-	if err := tmp.Chmod(perm); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return fmt.Errorf("failed to set permissions on temp file: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return fmt.Errorf("failed to sync temp file: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		cleanup()
-		return fmt.Errorf("failed to close temp file: %w", err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		cleanup()
-		return fmt.Errorf("failed to replace %s atomically: %w", path, err)
-	}
-	return nil
-}
-
-// contactsFilePath returns the path to the encrypted contacts file (~/.veil/contacts.json).
-func contactsFilePath() string {
-	dir, err := veilConfigDir()
+// ContactsFilePath returns the path to the encrypted contacts file (~/.veil/contacts.json).
+func ContactsFilePath() string {
+	dir, err := ConfigDir()
 	if err != nil {
 		return ".veil-contacts.json"
 	}
@@ -86,7 +33,7 @@ func LoadContacts(rootKey []byte) (map[string]Contact, error) {
 	if len(rootKey) == 0 {
 		return map[string]Contact{}, nil
 	}
-	blob, err := os.ReadFile(contactsFilePath())
+	blob, err := os.ReadFile(ContactsFilePath())
 	if os.IsNotExist(err) {
 		return map[string]Contact{}, nil
 	}
@@ -98,13 +45,13 @@ func LoadContacts(rootKey []byte) (map[string]Contact, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer wipeBytes(cKey)
+	defer crypto.WipeBytes(cKey)
 
 	plaintext, err := openWithKey(cKey, blob)
 	if err != nil {
 		return nil, fmt.Errorf("failed to decrypt contacts.json: %w", err)
 	}
-	defer wipeBytes(plaintext)
+	defer crypto.WipeBytes(plaintext)
 
 	var contacts map[string]Contact
 	if err := json.Unmarshal(plaintext, &contacts); err != nil {
@@ -126,19 +73,19 @@ func SaveContacts(rootKey []byte, contacts map[string]Contact) error {
 	if err != nil {
 		return fmt.Errorf("failed to serialize contacts: %w", err)
 	}
-	defer wipeBytes(data)
+	defer crypto.WipeBytes(data)
 
 	cKey, err := deriveSubkey(rootKey, hkdfInfoContacts)
 	if err != nil {
 		return err
 	}
-	defer wipeBytes(cKey)
+	defer crypto.WipeBytes(cKey)
 
 	sealed, err := sealWithKey(cKey, data)
 	if err != nil {
 		return err
 	}
-	return atomicWriteFile(contactsFilePath(), sealed, 0600)
+	return AtomicWriteFile(ContactsFilePath(), sealed, 0600)
 }
 
 // AddContact saves a contact into the encrypted contacts.json.

@@ -29,7 +29,7 @@ jobs:
         run: go test -race -v ./...
 
       - name: Build veil.exe
-        run: go build -o veil.exe .
+        run: go build -o veil.exe ./cmd/veil
 
       - name: Smoke test --help and --canary-verify
         run: |
@@ -56,4 +56,4 @@ jobs:
         run: go vet ./...
 
       - name: Build veil.exe (windows/amd64)
-        run: go build -o veil.exe .
+        run: go build -o veil.exe ./cmd/veil

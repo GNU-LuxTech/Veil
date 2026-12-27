@@ -1,0 +1,426 @@
+package tui
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/GNU-LuxTech/Veil/internal/diag"
+	"github.com/GNU-LuxTech/Veil/internal/protocol"
+	"github.com/GNU-LuxTech/Veil/internal/vault"
+	"github.com/charmbracelet/bubbles/list"
+	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/bubbles/textarea"
+	"github.com/charmbracelet/bubbles/textinput"
+	"github.com/charmbracelet/bubbles/viewport"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/cretz/bine/tor"
+)
+
+// Config holds parsed CLI launch flags passed from cmd/veil into the TUI runner.
+type Config struct {
+	Listen     bool
+	Connect    string
+	BurnerMode bool
+	AutoAccept bool
+	ChangePass bool
+	Quiet      bool
+	Verbose    bool
+}
+
+// AppState represents the active screen in the Bubble Tea state machine.
+type AppState int
+
+const (
+	StateSplash AppState = iota
+	StateMainMenu
+	StateInputAddress
+	StateLoading
+	StatePrompt
+	StateChat
+	StateFatalError
+	StateCreatePassphrase
+	StateEnterPassphrase
+	StateChangePassphrase
+	StateKeyMismatchWarning
+)
+
+// ChatFocus tracks which framed container in StateChat currently owns keyboard input/scrolling.
+type ChatFocus int
+
+const (
+	FocusInput ChatFocus = iota
+	FocusChat
+	FocusDiagnostics
+)
+
+// List item for the Main Menu.
+type menuItem string
+
+func (i menuItem) Title() string       { return string(i) }
+func (i menuItem) Description() string { return "" }
+func (i menuItem) FilterValue() string { return string(i) }
+
+// contactItem is used for the contacts list in the join screen.
+type contactItem struct {
+	name     string
+	address  string
+	verified bool
+}
+
+func (i contactItem) Title() string {
+	if i.verified {
+		return "✓ " + i.name
+	}
+	return i.name
+}
+
+func (i contactItem) Description() string {
+	if i.verified {
+		return i.address + ".onion  (verified)"
+	}
+	return i.address + ".onion  (unverified)"
+}
+
+func (i contactItem) FilterValue() string { return i.name }
+
+type TransferState struct {
+	FileName       string
+	TotalSize      int64
+	Transferred    int64
+	StartTime      time.Time
+	IsSending      bool
+	OutputFile     *os.File
+	ProgressMsgIdx int
+}
+
+type fileProgressMsg struct {
+	transferred int64
+	total       int64
+	isSending   bool
+	done        bool
+	err         error
+}
+
+// Async Bubble Tea messages.
+type splashTickMsg struct{}
+type torStartedMsg struct{ tor *tor.Tor }
+type onionCreatedMsg struct{ onion *tor.OnionService }
+type incomingConnectionMsg struct {
+	conn           net.Conn
+	sess           *protocol.SessionConn
+	peerAddress    string
+	sasCode        string
+	hexFingerprint string
+	peerPubB64     string
+}
+type connectedMsg struct {
+	conn           net.Conn
+	sess           *protocol.SessionConn
+	peerAddress    string
+	sasCode        string
+	hexFingerprint string
+	peerPubB64     string
+}
+type fatalErrorMsg struct {
+	err     error
+	context string
+}
+type chatMsg struct {
+	content      string
+	system       bool
+	dropped      bool
+	fileOffer    *protocol.FileOfferPayload
+	fileResponse *bool
+	fileChunk    []byte
+}
+type chatStream struct {
+	ch <-chan chatMsg
+}
+type circuitSnapshotMsg struct {
+	lines []string
+}
+
+type uiModel struct {
+	state AppState
+
+	// Cryptography & Network
+	isServer             bool
+	rootKey              []byte // 32B vault root key (RAM only; nil in --burner-mode)
+	myIdentity           ed25519.PrivateKey
+	t                    *tor.Tor
+	onion                *tor.OnionService
+	conn                 net.Conn
+	sess                 *protocol.SessionConn
+	peerAddress          string
+	peerNick             string // nickname if peer is a saved contact
+	peerPubB64           string // base64 Ed25519 pubkey from current session handshake
+	peerVerified         bool   // whether current peer identity is verified against pinned pubkey
+	keyMismatchDetected  bool   // true if peer pubkey differs from pinned contact key
+	sasCode              string // 4-token NATO SAS (e.g. ALPHA - BRAVO - 7 - FOXTROT)
+	hexFingerprint       string // 16-char hex fingerprint (e.g. 4A8F-9C12-...)
+	showSASModal         bool   // true when interactive SAS modal overlay is active
+	sasPromptSaveContact bool   // true when prompting for nickname after SAS confirmation
+	sasNickInput         textinput.Model
+	chatSub              chatStream
+
+	// Contacts
+	contacts          map[string]vault.Contact // name → Contact
+	joinFocusList     bool                     // true = navigating contacts, false = typing address
+	joinSavingContact bool
+	joinNickInput     textinput.Model
+	joinStatusMsg     string
+
+	// Passphrase state
+	passphraseInput    textinput.Model
+	confirmMode        bool
+	tempPassBuf        []byte
+	passphraseErr      string
+	changePassStep     int
+	changePassCurBuf   []byte
+	changePassNewBuf   []byte
+	changePassFromMenu bool
+	menuStatusMsg      string
+
+	// Flags & Configuration
+	burnerMode    bool
+	autoAccept    bool
+	quietMode     bool
+	copyStatusMsg string
+	nextState     AppState // State to transition to after splash screen finishes
+
+	// File transfer state
+	pendingOffer    *protocol.FileOfferPayload
+	sendingFilePath string
+	activeTransfer  *TransferState
+	progressSub     chan fileProgressMsg
+
+	// UI Components
+	list         list.Model
+	contactsList list.Model
+	spinner      spinner.Model
+	textinput    textinput.Model
+	viewport     viewport.Model
+	textarea     textarea.Model
+	loadingMsg   string
+	fatalError   string
+	messages     []string
+	windowWidth  int
+	windowHeight int
+
+	// Diagnostics Drawer (-v / Ctrl+L) & 3-Box Focus
+	showVerboseDrawer bool
+	chatFocus         ChatFocus
+	chatAutoTail      bool
+	verboseAutoTail   bool
+	verboseViewport   viewport.Model
+	verboseDummyTx    uint64
+	verboseDummyRx    uint64
+}
+
+func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
+	// Main Menu
+	items := []list.Item{menuItem("Host a Chat (Listen)"), menuItem("Join a Chat (Connect)")}
+	if !burner {
+		items = append(items, menuItem("Change Master Passphrase"))
+	}
+	l := list.New(items, list.NewDefaultDelegate(), 0, 0)
+	l.Title = "Veil — Ephemeral Encrypted Chat"
+	l.SetShowStatusBar(false)
+	l.SetFilteringEnabled(false)
+
+	// Contacts list (pre-initialized as empty so WindowSizeMsg never hits a zero-value model)
+	cl := list.New([]list.Item{}, list.NewDefaultDelegate(), 0, 0)
+	cl.Title = "Saved Contacts"
+	cl.SetShowStatusBar(false)
+	cl.SetFilteringEnabled(false)
+
+	// Address Input
+	ti := textinput.New()
+	ti.Placeholder = "Paste .onion address here..."
+	ti.Focus()
+	ti.CharLimit = 156
+	ti.Width = 60
+
+	// Passphrase Input
+	pi := textinput.New()
+	pi.Placeholder = "Password"
+	pi.Focus()
+	pi.EchoMode = textinput.EchoPassword
+	pi.EchoCharacter = '*'
+	pi.Width = 40
+
+	// Spinner
+	s := spinner.New()
+	s.Spinner = spinner.Dot
+	s.Style = lipgloss.NewStyle().Foreground(lipgloss.Color("205"))
+
+	// Chat UI (compact 1-row inner input box; Enter submits immediately)
+	ta := textarea.New()
+	ta.Placeholder = "Type a message... (/help for commands, Tab to switch boxes)"
+	ta.Focus()
+	ta.Prompt = "> "
+	ta.CharLimit = 4096
+	ta.SetHeight(1)
+	ta.FocusedStyle.CursorLine = lipgloss.NewStyle()
+	ta.ShowLineNumbers = false
+	ta.KeyMap.InsertNewline.SetEnabled(false)
+
+	vp := viewport.New(80, 20)
+	vvp := viewport.New(76, 6)
+
+	// Nickname Input (for saving contacts from Join screen)
+	ni := textinput.New()
+	ni.Placeholder = "Enter nickname..."
+	ni.CharLimit = 32
+	ni.Width = 40
+
+	// Nickname Input (for SAS verification flow)
+	sni := textinput.New()
+	sni.Placeholder = "Enter contact nickname..."
+	sni.CharLimit = 32
+	sni.Width = 35
+
+	return uiModel{
+		state:           StateMainMenu,
+		contacts:        contacts,
+		passphraseInput: pi,
+		list:            l,
+		contactsList:    cl,
+		spinner:         s,
+		textinput:       ti,
+		joinNickInput:   ni,
+		sasNickInput:    sni,
+		textarea:        ta,
+		viewport:        vp,
+		verboseViewport: vvp,
+		chatFocus:       FocusInput,
+		chatAutoTail:    true,
+		verboseAutoTail: true,
+		messages:        []string{},
+		windowWidth:     80,
+		windowHeight:    24,
+	}
+}
+
+// buildContactsList creates a list.Model from the current contacts map for the join screen.
+func buildContactsList(contacts map[string]vault.Contact, w, h int) list.Model {
+	names := make([]string, 0, len(contacts))
+	for name := range contacts {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	items := make([]list.Item, 0, len(names))
+	for _, name := range names {
+		c := contacts[name]
+		items = append(items, contactItem{name: c.Name, address: c.Address, verified: c.Verified})
+	}
+
+	cl := list.New(items, list.NewDefaultDelegate(), w, h)
+	cl.Title = "Saved Contacts"
+	cl.SetShowStatusBar(false)
+	cl.SetFilteringEnabled(false)
+	return cl
+}
+
+func (m uiModel) Init() tea.Cmd {
+	if m.state == StateSplash {
+		return tea.Tick(750*time.Millisecond, func(t time.Time) tea.Msg {
+			return splashTickMsg{}
+		})
+	}
+	if m.state == StateLoading {
+		return tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
+	}
+	if m.state == StateCreatePassphrase || m.state == StateEnterPassphrase || m.state == StateChangePassphrase {
+		return textinput.Blink
+	}
+	return nil
+}
+
+// Run configures the initial TUI state from CLI flags and runs the Bubble Tea program.
+func Run(cfg Config) error {
+	// Contacts are loaded after vault.key is unlocked (empty in --burner-mode).
+	m := initialModel(map[string]vault.Contact{}, cfg.BurnerMode)
+	m.autoAccept = cfg.AutoAccept
+	m.quietMode = cfg.Quiet
+	m.showVerboseDrawer = cfg.Verbose
+	if m.showVerboseDrawer {
+		m.syncVerboseViewport()
+	}
+
+	// Determine destination state
+	destState := StateMainMenu
+	if cfg.Listen {
+		m.isServer = true
+		destState = StateLoading
+		m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
+	} else if cfg.Connect != "" {
+		if strings.HasPrefix(cfg.Connect, "-") {
+			return errors.New("--connect requires a target .onion address (e.g. veil --auto-accept --connect <address>)")
+		}
+		m.isServer = false
+		m.peerAddress = strings.TrimSuffix(cfg.Connect, ".onion")
+		destState = StateLoading
+		m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
+	}
+
+	if cfg.BurnerMode {
+		m.burnerMode = true
+		_, privKey, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			return fmt.Errorf("failed to generate burner keypair: %w", err)
+		}
+		m.myIdentity = privKey
+		if !cfg.Listen && cfg.Connect == "" {
+			destState = StateMainMenu
+		}
+	} else if cfg.ChangePass {
+		if _, err := os.Stat(vault.VaultKeyPath()); os.IsNotExist(err) {
+			if vault.HasLegacyPreEnvelopeFiles() {
+				return vault.ErrLegacyVaultDetected
+			}
+			return errors.New("no vault.key found. Run Veil normally to initialize one first")
+		}
+		destState = StateChangePassphrase
+		m.changePassFromMenu = false
+		m.changePassStep = 0
+		m.passphraseInput.Placeholder = "Current Passphrase"
+	} else {
+		if _, err := os.Stat(vault.VaultKeyPath()); os.IsNotExist(err) {
+			if vault.HasLegacyPreEnvelopeFiles() {
+				return vault.ErrLegacyVaultDetected
+			}
+			destState = StateCreatePassphrase
+		} else {
+			destState = StateEnterPassphrase
+		}
+	}
+
+	// Apply splash state unless suppressed by --quiet or CLI fast-track (--listen / --connect)
+	if !cfg.Quiet && !cfg.Listen && cfg.Connect == "" {
+		m.state = StateSplash
+		m.nextState = destState
+	} else {
+		m.state = destState
+	}
+
+	m.recalcLayout()
+	if m.showVerboseDrawer {
+		m.syncVerboseViewport()
+	}
+
+	p := tea.NewProgram(m, tea.WithAltScreen())
+	diag.AttachProgram(p)
+	defer diag.DetachProgram()
+	_, err := p.Run()
+	return err
+}

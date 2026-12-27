@@ -1,4 +1,4 @@
-package main
+package vault
 
 import (
 	"bytes"
@@ -7,18 +7,9 @@ import (
 	"testing"
 )
 
-func withTempVeilDir(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	prev := veilDirOverride
-	veilDirOverride = dir
-	t.Cleanup(func() { veilDirOverride = prev })
-	return dir
-}
-
 func TestContactsEncryptedCRUDAndNoPlaintextOnDisk(t *testing.T) {
-	dir := withTempVeilDir(t)
-	rootKey := bytes.Repeat([]byte{0x77}, vaultKeySize)
+	dir := withTempDir(t)
+	rootKey := bytes.Repeat([]byte{0x77}, KeySize)
 
 	if err := AddContact(rootKey, "Alice", "abc123onion.onion", "cHViS2V5", true); err != nil {
 		t.Fatalf("AddContact Alice failed: %v", err)
@@ -28,7 +19,7 @@ func TestContactsEncryptedCRUDAndNoPlaintextOnDisk(t *testing.T) {
 	}
 
 	// Verify encrypted contacts.json contains zero plaintext identifiers.
-	raw, err := os.ReadFile(contactsFilePath())
+	raw, err := os.ReadFile(ContactsFilePath())
 	if err != nil {
 		t.Fatalf("ReadFile encrypted contacts.json failed: %v", err)
 	}
@@ -66,7 +57,7 @@ func TestContactsEncryptedCRUDAndNoPlaintextOnDisk(t *testing.T) {
 	}
 
 	// Wrong rootKey must fail decryption.
-	wrongKey := bytes.Repeat([]byte{0x88}, vaultKeySize)
+	wrongKey := bytes.Repeat([]byte{0x88}, KeySize)
 	if _, err := LoadContacts(wrongKey); err == nil {
 		t.Fatalf("expected error decrypting contacts.json with wrong rootKey")
 	}
@@ -74,14 +65,14 @@ func TestContactsEncryptedCRUDAndNoPlaintextOnDisk(t *testing.T) {
 	// Tampered ciphertext must fail decryption.
 	tampered := append([]byte(nil), raw...)
 	tampered[len(tampered)-1] ^= 0x01
-	if err := os.WriteFile(contactsFilePath(), tampered, 0600); err != nil {
+	if err := os.WriteFile(ContactsFilePath(), tampered, 0600); err != nil {
 		t.Fatalf("WriteFile tampered contacts.json failed: %v", err)
 	}
 	if _, err := LoadContacts(rootKey); err == nil {
 		t.Fatalf("expected error decrypting tampered contacts.json")
 	}
 
-	// Ensure atomicWriteFile left zero temp files behind.
+	// Ensure AtomicWriteFile left zero temp files behind.
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("ReadDir failed: %v", err)
@@ -94,7 +85,7 @@ func TestContactsEncryptedCRUDAndNoPlaintextOnDisk(t *testing.T) {
 }
 
 func TestContactsBurnerModeZeroDiskWrites(t *testing.T) {
-	dir := withTempVeilDir(t)
+	dir := withTempDir(t)
 
 	contacts, err := LoadContacts(nil)
 	if err != nil || len(contacts) != 0 {

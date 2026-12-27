@@ -1,4 +1,4 @@
-package main
+package crypto
 
 import (
 	"bytes"
@@ -7,30 +7,40 @@ import (
 	"crypto/hkdf"
 	"crypto/sha256"
 	"fmt"
+	"runtime"
 
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
 const (
-	saltSize  = 16
-	nonceSize = 24
+	SaltSize  = 16
+	NonceSize = 24
 
 	hkdfSaltSessionV2 = "VEIL-SESSION-SALT-v2"
 	hkdfInfoC2SV2     = "VEIL-SESSION-C2S-v2"
 	hkdfInfoS2CV2     = "VEIL-SESSION-S2C-v2"
 )
 
-// deriveKeyBytes derives a 32-byte KEK from passphrase bytes using Argon2id.
-func deriveKeyBytes(passphrase, salt []byte) []byte {
+// WipeBytes overwrites a mutable byte slice in place and keeps it live so the compiler cannot elide the wipe.
+func WipeBytes(b []byte) {
+	if len(b) == 0 {
+		return
+	}
+	clear(b)
+	runtime.KeepAlive(b)
+}
+
+// DeriveKeyBytes derives a 32-byte KEK from passphrase bytes using Argon2id.
+func DeriveKeyBytes(passphrase, salt []byte) []byte {
 	// Argon2id parameters: Time=3, Memory=64MB, Threads=4, KeyLen=32
 	return argon2.IDKey(passphrase, salt, 3, 64*1024, 4, 32)
 }
 
-// deriveSessionKeys derives transcript-bound directional XChaCha20-Poly1305 AEAD ciphers
+// DeriveSessionKeys derives transcript-bound directional XChaCha20-Poly1305 AEAD ciphers
 // for client-to-server (C2S) and server-to-client (S2C) traffic using stdlib HKDF-SHA256.
 // Distinct directional keys prevent reflection attacks across a single session.
-func deriveSessionKeys(secret, myX25519Pub, peerX25519Pub []byte, myEdPub, peerEdPub ed25519.PublicKey, isServer bool) (sendAEAD, recvAEAD cipher.AEAD, err error) {
+func DeriveSessionKeys(secret, myX25519Pub, peerX25519Pub []byte, myEdPub, peerEdPub ed25519.PublicKey, isServer bool) (sendAEAD, recvAEAD cipher.AEAD, err error) {
 	e1, e2 := myX25519Pub, peerX25519Pub
 	if bytes.Compare(e1, e2) > 0 {
 		e1, e2 = e2, e1
@@ -52,13 +62,13 @@ func deriveSessionKeys(secret, myX25519Pub, peerX25519Pub []byte, myEdPub, peerE
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to derive C2S session key: %w", err)
 	}
-	defer wipeBytes(c2sKey)
+	defer WipeBytes(c2sKey)
 
 	s2cKey, err := hkdf.Key(sha256.New, secret, salt, hkdfInfoS2CV2, 32)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to derive S2C session key: %w", err)
 	}
-	defer wipeBytes(s2cKey)
+	defer WipeBytes(s2cKey)
 
 	c2sAEAD, err := chacha20poly1305.NewX(c2sKey)
 	if err != nil {
@@ -84,9 +94,9 @@ var natoAlphabet = []string{
 	"YANKEE", "ZULU", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
 }
 
-// generateSAS computes a deterministic 4-token NATO Short Authentication String (SAS)
+// GenerateSAS computes a deterministic 4-token NATO Short Authentication String (SAS)
 // and an 8-byte (16 hex char) formatted fingerprint from the two Ed25519 public keys and shared secret.
-func generateSAS(pubKey1, pubKey2 ed25519.PublicKey, secret []byte) (sasCode string, hexFingerprint string) {
+func GenerateSAS(pubKey1, pubKey2 ed25519.PublicKey, secret []byte) (sasCode string, hexFingerprint string) {
 	// Sort public keys deterministically so both sides get identical SAS regardless of who initiated.
 	k1 := []byte(pubKey1)
 	k2 := []byte(pubKey2)

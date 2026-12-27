@@ -1,4 +1,4 @@
-package main
+package protocol
 
 import (
 	"context"
@@ -13,6 +13,9 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/GNU-LuxTech/Veil/internal/crypto"
+	"github.com/GNU-LuxTech/Veil/internal/diag"
 )
 
 // Message type headers
@@ -27,16 +30,16 @@ const (
 const (
 	frameHeaderSize = 3     // [1B msgType] [2B BigEndian uint16 realLen]
 	chatBucketSize  = 512   // Uniform plaintext bucket for chat, control, and dummy frames
-	fileChunkSize   = 32768 // Fixed plaintext payload slot for every file chunk
+	FileChunkSize   = 32768 // Fixed plaintext payload slot for every file chunk
 )
 
 // ErrFrameTampered indicates AEAD authentication or padded frame validation failed on a received frame.
 // Unlike transport read/EOF errors, the reader reports the warning without dropping the session.
 var ErrFrameTampered = errors.New("frame authentication or padding check failed")
 
-// sessionConn wraps a live peer stream with directional XChaCha20-Poly1305 ciphers,
+// SessionConn wraps a live peer stream with directional XChaCha20-Poly1305 ciphers,
 // padded framing, serialized writes, and optional randomized-jitter cover traffic.
-type sessionConn struct {
+type SessionConn struct {
 	conn     net.Conn
 	sendAEAD cipher.AEAD
 	recvAEAD cipher.AEAD
@@ -47,8 +50,9 @@ type sessionConn struct {
 	coverWG     sync.WaitGroup
 }
 
-func newSessionConn(conn net.Conn, sendAEAD, recvAEAD cipher.AEAD) *sessionConn {
-	return &sessionConn{
+// NewSessionConn wraps conn with directional send/receive AEAD ciphers.
+func NewSessionConn(conn net.Conn, sendAEAD, recvAEAD cipher.AEAD) *SessionConn {
+	return &SessionConn{
 		conn:     conn,
 		sendAEAD: sendAEAD,
 		recvAEAD: recvAEAD,
@@ -64,10 +68,10 @@ func padPlaintext(msgType byte, payload []byte) ([]byte, error) {
 
 	var paddedLen int
 	if msgType == MsgTypeFileChunk {
-		if len(payload) > fileChunkSize {
-			return nil, fmt.Errorf("file chunk exceeds max size %d: %d", fileChunkSize, len(payload))
+		if len(payload) > FileChunkSize {
+			return nil, fmt.Errorf("file chunk exceeds max size %d: %d", FileChunkSize, len(payload))
 		}
-		paddedLen = frameHeaderSize + fileChunkSize
+		paddedLen = frameHeaderSize + FileChunkSize
 	} else {
 		minLen := frameHeaderSize + len(payload)
 		paddedLen = ((minLen + chatBucketSize - 1) / chatBucketSize) * chatBucketSize
@@ -79,7 +83,7 @@ func padPlaintext(msgType byte, payload []byte) ([]byte, error) {
 	copy(pt[3:], payload)
 	if padStart := 3 + len(payload); padStart < len(pt) {
 		if _, err := io.ReadFull(rand.Reader, pt[padStart:]); err != nil {
-			wipeBytes(pt)
+			crypto.WipeBytes(pt)
 			return nil, fmt.Errorf("failed to generate random padding: %w", err)
 		}
 	}
@@ -102,12 +106,12 @@ func unpadPlaintext(pt []byte) (byte, []byte, error) {
 }
 
 // SendFrame pads, encrypts with sendAEAD, and writes a complete length-prefixed frame atomically.
-func (sc *sessionConn) SendFrame(msgType byte, payload []byte) error {
+func (sc *SessionConn) SendFrame(msgType byte, payload []byte) error {
 	pt, err := padPlaintext(msgType, payload)
 	if err != nil {
 		return err
 	}
-	defer wipeBytes(pt)
+	defer crypto.WipeBytes(pt)
 
 	nonce := make([]byte, sc.sendAEAD.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
@@ -132,15 +136,15 @@ func (sc *sessionConn) SendFrame(msgType byte, payload []byte) error {
 	}
 
 	if msgType == MsgTypeDummy {
-		vHub.IncDummyTx()
-	} else if isVerboseEnabled() {
+		diag.Default.IncDummyTx()
+	} else if diag.IsEnabled() {
 		switch msgType {
 		case MsgTypeChat:
-			vlog("TX chat: %dB payload → padded %dB → %dB wire (XChaCha20-Poly1305)", len(payload), len(pt), len(packet))
+			diag.Debug("TX chat: %dB payload → padded %dB → %dB wire (XChaCha20-Poly1305)", len(payload), len(pt), len(packet))
 		case MsgTypeFileOffer:
-			vlog("TX file offer: %dB payload → padded %dB → %dB wire", len(payload), len(pt), len(packet))
+			diag.Debug("TX file offer: %dB payload → padded %dB → %dB wire", len(payload), len(pt), len(packet))
 		case MsgTypeFileResponse:
-			vlog("TX file response: %dB payload → padded %dB → %dB wire", len(payload), len(pt), len(packet))
+			diag.Debug("TX file response: %dB payload → padded %dB → %dB wire", len(payload), len(pt), len(packet))
 		}
 	}
 	return nil
@@ -148,15 +152,15 @@ func (sc *sessionConn) SendFrame(msgType byte, payload []byte) error {
 
 // ReadFrame reads a length-prefixed frame, verifies AEAD authentication with recvAEAD, and unpads it.
 // Returns ErrFrameTampered for malformed/tampered frames, and transport errors on EOF/disconnect.
-func (sc *sessionConn) ReadFrame() (byte, []byte, error) {
+func (sc *SessionConn) ReadFrame() (byte, []byte, error) {
 	lenBuf := make([]byte, 2)
 	if _, err := io.ReadFull(sc.conn, lenBuf); err != nil {
 		return 0, nil, err
 	}
 	frameLen := int(binary.BigEndian.Uint16(lenBuf))
 	if frameLen == 0 {
-		if isVerboseEnabled() {
-			vlogWarn("RX frame rejected: zero-length frame header")
+		if diag.IsEnabled() {
+			diag.Warn("RX frame rejected: zero-length frame header")
 		}
 		return 0, nil, ErrFrameTampered
 	}
@@ -167,39 +171,39 @@ func (sc *sessionConn) ReadFrame() (byte, []byte, error) {
 	}
 	ns := sc.recvAEAD.NonceSize()
 	if len(frame) < ns+sc.recvAEAD.Overhead() {
-		if isVerboseEnabled() {
-			vlogWarn("RX frame rejected: truncated frame (%dB wire)", 2+frameLen)
+		if diag.IsEnabled() {
+			diag.Warn("RX frame rejected: truncated frame (%dB wire)", 2+frameLen)
 		}
 		return 0, nil, ErrFrameTampered
 	}
 
 	pt, err := sc.recvAEAD.Open(nil, frame[:ns], frame[ns:], nil)
 	if err != nil {
-		if isVerboseEnabled() {
-			vlogWarn("RX frame rejected: Poly1305 MAC verification failed (%dB wire)", 2+frameLen)
+		if diag.IsEnabled() {
+			diag.Warn("RX frame rejected: Poly1305 MAC verification failed (%dB wire)", 2+frameLen)
 		}
 		return 0, nil, ErrFrameTampered
 	}
-	defer wipeBytes(pt)
+	defer crypto.WipeBytes(pt)
 
 	msgType, payload, err := unpadPlaintext(pt)
 	if err != nil {
-		if isVerboseEnabled() {
-			vlogWarn("RX frame rejected: invalid padding header (%dB wire)", 2+frameLen)
+		if diag.IsEnabled() {
+			diag.Warn("RX frame rejected: invalid padding header (%dB wire)", 2+frameLen)
 		}
 		return 0, nil, err
 	}
 
 	if msgType == MsgTypeDummy {
-		vHub.IncDummyRx()
-	} else if isVerboseEnabled() {
+		diag.Default.IncDummyRx()
+	} else if diag.IsEnabled() {
 		switch msgType {
 		case MsgTypeChat:
-			vlog("RX chat: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
+			diag.Debug("RX chat: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
 		case MsgTypeFileOffer:
-			vlog("RX file offer: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
+			diag.Debug("RX file offer: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
 		case MsgTypeFileResponse:
-			vlog("RX file response: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
+			diag.Debug("RX file response: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
 		}
 	}
 	return msgType, payload, nil
@@ -220,7 +224,7 @@ func randomDuration(minD, maxD time.Duration) time.Duration {
 
 // StartCoverTraffic emits padded MsgTypeDummy frames at cryptographically random intervals in [minD, maxD].
 // It is idempotent and stops cleanly via StopCoverTraffic() or on any write error.
-func (sc *sessionConn) StartCoverTraffic(minD, maxD time.Duration) {
+func (sc *SessionConn) StartCoverTraffic(minD, maxD time.Duration) {
 	sc.coverMu.Lock()
 	defer sc.coverMu.Unlock()
 	if sc.coverCancel != nil {
@@ -248,7 +252,7 @@ func (sc *sessionConn) StartCoverTraffic(minD, maxD time.Duration) {
 }
 
 // StopCoverTraffic stops the background cover-traffic goroutine if active.
-func (sc *sessionConn) StopCoverTraffic() {
+func (sc *SessionConn) StopCoverTraffic() {
 	sc.coverMu.Lock()
 	cancel := sc.coverCancel
 	sc.coverCancel = nil
@@ -260,7 +264,7 @@ func (sc *sessionConn) StopCoverTraffic() {
 }
 
 // Close stops cover traffic and closes the underlying connection.
-func (sc *sessionConn) Close() error {
+func (sc *SessionConn) Close() error {
 	sc.StopCoverTraffic()
 	if sc.conn != nil {
 		return sc.conn.Close()

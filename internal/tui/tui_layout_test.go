@@ -1,23 +1,25 @@
-package main
+package tui
 
 import (
 	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/GNU-LuxTech/Veil/internal/diag"
+	"github.com/GNU-LuxTech/Veil/internal/vault"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestThreeBoxFocusCycleWithAndWithoutDrawer(t *testing.T) {
-	origVerbose := isVerboseEnabled()
-	vHub.Wipe()
-	setVerboseEnabled(false)
+	origVerbose := diag.IsEnabled()
+	diag.Default.Wipe()
+	diag.SetEnabled(false)
 	t.Cleanup(func() {
-		setVerboseEnabled(origVerbose)
-		vHub.Wipe()
+		diag.SetEnabled(origVerbose)
+		diag.Default.Wipe()
 	})
 
-	m := initialModel(map[string]Contact{}, false)
+	m := initialModel(map[string]vault.Contact{}, false)
 	m.enterChatReset()
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = updated.(uiModel)
@@ -38,11 +40,11 @@ func TestThreeBoxFocusCycleWithAndWithoutDrawer(t *testing.T) {
 	}
 
 	// Enable Diagnostics Drawer: Tab cycles Input -> Chat -> Diagnostics -> Input (3 stops).
-	setVerboseEnabled(true)
+	diag.SetEnabled(true)
 	m.showVerboseDrawer = true
 	m.recalcLayout()
 
-	for _, want := range []chatFocus{FocusChat, FocusDiagnostics, FocusInput} {
+	for _, want := range []ChatFocus{FocusChat, FocusDiagnostics, FocusInput} {
 		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
 		m = updated.(uiModel)
 		if m.chatFocus != want {
@@ -51,7 +53,7 @@ func TestThreeBoxFocusCycleWithAndWithoutDrawer(t *testing.T) {
 	}
 
 	// Shift+Tab cycles backward: Input -> Diagnostics -> Chat -> Input.
-	for _, want := range []chatFocus{FocusDiagnostics, FocusChat, FocusInput} {
+	for _, want := range []ChatFocus{FocusDiagnostics, FocusChat, FocusInput} {
 		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
 		m = updated.(uiModel)
 		if m.chatFocus != want {
@@ -73,7 +75,7 @@ func TestThreeBoxFocusCycleWithAndWithoutDrawer(t *testing.T) {
 }
 
 func TestChatBoxScrollAndAutoTailPauseResume(t *testing.T) {
-	m := initialModel(map[string]Contact{}, false)
+	m := initialModel(map[string]vault.Contact{}, false)
 	m.peerAddress = "aliceonionaddr"
 	m.peerNick = "Alice"
 	m.peerVerified = true
@@ -115,19 +117,19 @@ func TestChatBoxScrollAndAutoTailPauseResume(t *testing.T) {
 }
 
 func TestFramedSessionScreensAndExactRowBudget(t *testing.T) {
-	origVerbose := isVerboseEnabled()
-	vHub.Wipe()
-	setVerboseEnabled(true)
+	origVerbose := diag.IsEnabled()
+	diag.Default.Wipe()
+	diag.SetEnabled(true)
 	t.Cleanup(func() {
-		setVerboseEnabled(origVerbose)
-		vHub.Wipe()
+		diag.SetEnabled(origVerbose)
+		diag.Default.Wipe()
 	})
-	vlogInfo("session boot trace")
+	diag.Info("session boot trace")
 
 	for _, size := range [][2]int{{80, 24}, {120, 34}} {
 		w, h := size[0], size[1]
 		for _, drawerOpen := range []bool{false, true} {
-			m := initialModel(map[string]Contact{}, false)
+			m := initialModel(map[string]vault.Contact{}, false)
 			m.isServer = true
 			m.peerAddress = "peeronion12345"
 			m.peerNick = "Alice"
@@ -140,7 +142,7 @@ func TestFramedSessionScreensAndExactRowBudget(t *testing.T) {
 			updated, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 			m = updated.(uiModel)
 
-			for _, st := range []appState{StateLoading, StatePrompt, StateKeyMismatchWarning, StateFatalError, StateChat} {
+			for _, st := range []AppState{StateLoading, StatePrompt, StateKeyMismatchWarning, StateFatalError, StateChat} {
 				m.state = st
 				m.recalcLayout()
 				if st == StateChat {

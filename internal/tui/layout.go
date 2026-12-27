@@ -1,0 +1,469 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/GNU-LuxTech/Veil/internal/diag"
+	"github.com/charmbracelet/bubbles/textarea"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+)
+
+// enterChatReset transitions cleanly into StateChat with FocusInput active and auto-tail enabled.
+func (m *uiModel) enterChatReset() {
+	m.state = StateChat
+	m.chatFocus = FocusInput
+	m.chatAutoTail = true
+	m.textarea.Focus()
+	m.recalcLayout()
+}
+
+// setChatFocus switches keyboard focus among FocusInput, FocusChat, and FocusDiagnostics.
+func (m *uiModel) setChatFocus(target ChatFocus) tea.Cmd {
+	if target == FocusDiagnostics && !m.showVerboseDrawer {
+		target = FocusInput
+	}
+	m.chatFocus = target
+	if target == FocusInput && !m.showSASModal {
+		m.textarea.Focus()
+		return textarea.Blink
+	}
+	m.textarea.Blur()
+	return nil
+}
+
+// cycleChatFocus cycles forward (Tab) or backward (Shift+Tab) across the active framed panes:
+// Input -> Chat -> Diagnostics (if visible) -> Input.
+func (m *uiModel) cycleChatFocus(forward bool) tea.Cmd {
+	order := []ChatFocus{FocusInput, FocusChat}
+	if m.showVerboseDrawer {
+		order = append(order, FocusDiagnostics)
+	}
+	idx := 0
+	for i, f := range order {
+		if f == m.chatFocus {
+			idx = i
+			break
+		}
+	}
+	if forward {
+		idx = (idx + 1) % len(order)
+	} else {
+		idx = (idx - 1 + len(order)) % len(order)
+	}
+	return m.setChatFocus(order[idx])
+}
+
+// refreshChatViewport soft-wraps all chat messages to m.viewport.Width so long lines never
+// clip the Chat Box border, and auto-tails only when m.chatAutoTail is active.
+func (m *uiModel) refreshChatViewport() {
+	wrapW := m.viewport.Width
+	if wrapW < 20 {
+		wrapW = 76
+	}
+	if len(m.messages) == 0 {
+		m.viewport.SetContent("")
+		return
+	}
+	wrapStyle := lipgloss.NewStyle().Width(wrapW)
+	rendered := make([]string, len(m.messages))
+	for i, msg := range m.messages {
+		rendered[i] = wrapStyle.Render(msg)
+	}
+	m.viewport.SetContent(strings.Join(rendered, "\n"))
+	if m.chatAutoTail {
+		m.viewport.GotoBottom()
+	}
+}
+
+// handleChatScroll processes scrolling keys when FocusChat owns keyboard focus.
+func (m *uiModel) handleChatScroll(msg tea.KeyMsg) bool {
+	switch msg.Type {
+	case tea.KeyUp:
+		m.viewport.LineUp(1)
+		m.chatAutoTail = m.viewport.AtBottom()
+		return true
+	case tea.KeyDown:
+		m.viewport.LineDown(1)
+		m.chatAutoTail = m.viewport.AtBottom()
+		return true
+	case tea.KeyPgUp:
+		m.viewport.HalfViewUp()
+		m.chatAutoTail = m.viewport.AtBottom()
+		return true
+	case tea.KeyPgDown:
+		m.viewport.HalfViewDown()
+		m.chatAutoTail = m.viewport.AtBottom()
+		return true
+	case tea.KeyHome:
+		m.viewport.GotoTop()
+		m.chatAutoTail = m.viewport.AtBottom()
+		return true
+	case tea.KeyEnd:
+		m.viewport.GotoBottom()
+		m.chatAutoTail = true
+		return true
+	default:
+		switch msg.String() {
+		case "k":
+			m.viewport.LineUp(1)
+			m.chatAutoTail = m.viewport.AtBottom()
+			return true
+		case "j":
+			m.viewport.LineDown(1)
+			m.chatAutoTail = m.viewport.AtBottom()
+			return true
+		}
+		return false
+	}
+}
+
+// verboseDrawerOuterHeight returns the total terminal rows reserved for the bottom drawer
+// (including rounded border and header line), ~30% of window height clamped to [5, 12].
+func (m uiModel) verboseDrawerOuterHeight() int {
+	if !m.showVerboseDrawer || !m.supportsVerboseDrawer() {
+		return 0
+	}
+	h := m.windowHeight
+	if h <= 0 {
+		h = 24
+	}
+	outer := h * 30 / 100
+	if outer < 5 {
+		outer = 5
+	}
+	if outer > 12 {
+		outer = 12
+	}
+	minAbove := 7
+	if m.state == StateChat {
+		minAbove = 9 // 6-row min Chat Box + 3-row Input Box
+	}
+	if h-outer < minAbove {
+		outer = h - minAbove
+		if outer < 4 {
+			outer = 4
+		}
+	}
+	return outer
+}
+
+// recalcLayout sizes all framed TUI containers, viewports, and inputs with exact row budgeting.
+func (m *uiModel) recalcLayout() {
+	w := m.windowWidth
+	h := m.windowHeight
+	if w <= 0 {
+		w = 80
+	}
+	if h <= 0 {
+		h = 24
+	}
+
+	m.list.SetSize(w, h)
+	m.textinput.Width = max(10, w-4)
+
+	drawerOuterH := m.verboseDrawerOuterHeight()
+	// Chat Box (top) + Input Box (3 rows outer: 1 typing line + 2 borders) + Diagnostics Box (bottom).
+	const inputOuterH = 3
+	chatOuterH := h - inputOuterH - drawerOuterH
+	if chatOuterH < 6 {
+		chatOuterH = 6
+	}
+	innerW := max(20, w-4) // 2 rounded border cols + 2 horizontal padding cols
+	// Chat Box inner chrome: 2 border rows + 1 header row + 1 divider row = 4 rows.
+	m.viewport.Width = innerW
+	m.viewport.Height = max(2, chatOuterH-4)
+	m.textarea.SetWidth(innerW)
+
+	if drawerOuterH > 0 {
+		m.verboseViewport.Width = innerW
+		m.verboseViewport.Height = max(1, drawerOuterH-3) // 2 border rows + 1 header row
+	}
+
+	contactsH := h/2 - 4
+	if contactsH < 3 {
+		contactsH = 3
+	}
+	m.contactsList.SetSize(max(10, w-4), contactsH)
+}
+
+// syncVerboseViewport pulls the latest RAM ring buffer and cover counters into verboseViewport.
+func (m *uiModel) syncVerboseViewport() {
+	entries, dTx, dRx := diag.Default.Snapshot()
+	m.verboseDummyTx = dTx
+	m.verboseDummyRx = dRx
+	m.verboseViewport.SetContent(diag.FormatEntries(entries, m.verboseViewport.Width))
+	if m.verboseAutoTail {
+		m.verboseViewport.GotoBottom()
+	}
+}
+
+// toggleVerboseDrawerVisibility strictly hides or re-opens the diagnostics drawer container
+// when verbose mode is already active (launched with -v or enabled via /verbose on).
+// It never activates or disables verbose capture itself.
+func (m *uiModel) toggleVerboseDrawerVisibility() tea.Cmd {
+	if !diag.IsEnabled() {
+		return nil
+	}
+	m.showVerboseDrawer = !m.showVerboseDrawer
+	if !m.showVerboseDrawer {
+		var focusCmd tea.Cmd
+		if m.chatFocus == FocusDiagnostics {
+			focusCmd = m.setChatFocus(FocusInput)
+		}
+		m.recalcLayout()
+		m.refreshChatViewport()
+		return focusCmd
+	}
+
+	m.verboseAutoTail = true
+	m.recalcLayout()
+	m.refreshChatViewport()
+	m.syncVerboseViewport()
+	return nil
+}
+
+// setVerboseModeUI explicitly turns live verbose capture ON (/verbose on) or OFF (/verbose off).
+// Turning ON always opens the drawer (never closes it) and refreshes Tor circuit hops asynchronously.
+func (m *uiModel) setVerboseModeUI(enable bool) tea.Cmd {
+	wasEnabled := diag.IsEnabled()
+	diag.SetEnabled(enable)
+	m.showVerboseDrawer = enable
+
+	if !enable {
+		var focusCmd tea.Cmd
+		if m.chatFocus == FocusDiagnostics {
+			focusCmd = m.setChatFocus(FocusInput)
+		}
+		m.recalcLayout()
+		m.refreshChatViewport()
+		return focusCmd
+	}
+
+	m.verboseAutoTail = true
+	m.recalcLayout()
+	m.refreshChatViewport()
+	if !wasEnabled {
+		diag.Info("verbose mode enabled via /verbose on (RAM-only, Ctrl+L hides/shows drawer)")
+	}
+	m.syncVerboseViewport()
+	if m.t != nil {
+		return fetchTorCircuitCmd(m.t, true)
+	}
+	return nil
+}
+
+// handleVerboseScroll processes navigation keys for the diagnostics drawer viewport.
+// Returns true if the key was consumed.
+func (m *uiModel) handleVerboseScroll(msg tea.KeyMsg) bool {
+	switch msg.Type {
+	case tea.KeyUp:
+		m.verboseViewport.LineUp(1)
+		m.verboseAutoTail = m.verboseViewport.AtBottom()
+		return true
+	case tea.KeyDown:
+		m.verboseViewport.LineDown(1)
+		m.verboseAutoTail = m.verboseViewport.AtBottom()
+		return true
+	case tea.KeyPgUp:
+		m.verboseViewport.HalfViewUp()
+		m.verboseAutoTail = m.verboseViewport.AtBottom()
+		return true
+	case tea.KeyPgDown:
+		m.verboseViewport.HalfViewDown()
+		m.verboseAutoTail = m.verboseViewport.AtBottom()
+		return true
+	case tea.KeyHome:
+		m.verboseViewport.GotoTop()
+		m.verboseAutoTail = m.verboseViewport.AtBottom()
+		return true
+	case tea.KeyEnd:
+		m.verboseViewport.GotoBottom()
+		m.verboseAutoTail = true
+		return true
+	default:
+		switch msg.String() {
+		case "k":
+			if m.chatFocus == FocusDiagnostics {
+				m.verboseViewport.LineUp(1)
+				m.verboseAutoTail = m.verboseViewport.AtBottom()
+				return true
+			}
+		case "j":
+			if m.chatFocus == FocusDiagnostics {
+				m.verboseViewport.LineDown(1)
+				m.verboseAutoTail = m.verboseViewport.AtBottom()
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// renderBoxHeader formats a single-line box header with left title/status and right-aligned hints.
+func renderBoxHeader(left, right string, innerW int) string {
+	if innerW < 20 {
+		innerW = 20
+	}
+	lw := lipgloss.Width(left)
+	rw := lipgloss.Width(right)
+	if rw > 0 && lw+rw+2 <= innerW {
+		gap := strings.Repeat(" ", innerW-lw-rw)
+		return left + gap + right
+	}
+	return lipgloss.NewStyle().MaxWidth(innerW).Render(left)
+}
+
+// shortOnion abbreviates a 56-char Tor v3 onion ID for tight single-line headers
+// (e.g., "xergprunqc...n57a.onion") while leaving short test IDs intact.
+func shortOnion(id string) string {
+	id = strings.TrimSuffix(id, ".onion")
+	if len(id) > 18 {
+		return id[:10] + "..." + id[len(id)-4:] + ".onion"
+	}
+	return id + ".onion"
+}
+
+// renderChatBox renders the top framed Chat container with internal header, divider, and messages.
+func (m uiModel) renderChatBox() string {
+	w, h := m.windowWidth, m.windowHeight
+	if w <= 0 {
+		w = 80
+	}
+	if h <= 0 {
+		h = 24
+	}
+	const inputOuterH = 3
+	chatOuterH := max(6, h-inputOuterH-m.verboseDrawerOuterHeight())
+	innerW := max(20, w-4)
+
+	onionDisplay := shortOnion(m.peerAddress)
+	peerLabel := onionDisplay
+	if m.peerNick != "" {
+		badge := " (unverified)"
+		if m.peerVerified {
+			badge = " [✓ VERIFIED]"
+		}
+		peerLabel = m.peerNick + badge + " (" + onionDisplay + ")"
+	}
+	tailBadge := ""
+	if !m.chatAutoTail {
+		tailBadge = " " + PromptStyle.Render("[PAUSED — End]")
+	}
+	left := TitleStyle.Render("Veil") + " " + verboseInfoStyle.Render(peerLabel) + tailBadge
+	var right string
+	if m.chatFocus == FocusChat {
+		right = InfoStyle.Render("[↑↓/PgUp/PgDn] [Tab] [Esc] input")
+	} else {
+		right = InfoStyle.Render("[/help]  [F12] panic")
+	}
+
+	header := renderBoxHeader(left, right, innerW)
+	divider := dividerStyle.Render(strings.Repeat("─", innerW))
+	body := header + "\n" + divider + "\n" + m.viewport.View()
+
+	border := chatBoxStyle
+	if m.chatFocus == FocusChat {
+		border = focusedBoxStyle
+	}
+	return border.Copy().
+		Width(max(20, w-2)).
+		Height(max(4, chatOuterH-2)).
+		Padding(0, 1).
+		Render(body)
+}
+
+// renderInputBox renders the compact 3-row framed Input container around m.textarea.
+func (m uiModel) renderInputBox() string {
+	w := m.windowWidth
+	if w <= 0 {
+		w = 80
+	}
+	border := dimStyle
+	if m.chatFocus == FocusInput {
+		border = focusedBoxStyle
+	}
+	return border.Copy().
+		Width(max(20, w-2)).
+		Height(1).
+		Padding(0, 1).
+		Render(m.textarea.View())
+}
+
+// renderVerboseDrawer renders the bottom framed Diagnostics container.
+func (m uiModel) renderVerboseDrawer() string {
+	outerH := m.verboseDrawerOuterHeight()
+	if outerH <= 0 {
+		return ""
+	}
+	w := m.windowWidth
+	if w <= 0 {
+		w = 80
+	}
+	innerW := max(20, w-4)
+
+	coverBadge := fmt.Sprintf("cover TX:%d RX:%d", m.verboseDummyTx, m.verboseDummyRx)
+	var controls string
+	if m.state == StateChat {
+		if m.chatFocus == FocusDiagnostics {
+			controls = "[↑↓/PgUp/PgDn] [Tab/Esc] input [Ctrl+L] hide"
+		} else {
+			controls = "[Tab] focus [Ctrl+L] hide"
+		}
+	} else {
+		controls = "[↑↓/PgUp/PgDn] [Ctrl+L] hide"
+	}
+	tailNote := ""
+	if !m.verboseAutoTail {
+		tailNote = " " + PromptStyle.Render("[PAUSED — End]")
+	}
+
+	header := drawerTitleStyle.Render("DIAGNOSTICS (-v)") +
+		tailNote +
+		InfoStyle.Render("  │  "+coverBadge+"  │  "+controls)
+	header = lipgloss.NewStyle().MaxWidth(innerW).Render(header)
+
+	body := header + "\n" + m.verboseViewport.View()
+	borderStyle := dimStyle
+	if m.chatFocus == FocusDiagnostics {
+		borderStyle = focusedBoxStyle
+	}
+	return borderStyle.Copy().
+		Width(max(20, w-2)).
+		Height(max(2, outerH-2)).
+		Padding(0, 1).
+		Render(body)
+}
+
+// renderSessionBox wraps pre-chat session screens (Loading, Prompt, KeyMismatch, FatalError)
+// in a matching rounded top container anchored seamlessly above the Diagnostics drawer.
+func (m uiModel) renderSessionBox(title, rightHint, content string, border lipgloss.Style) string {
+	w, h := m.windowWidth, m.windowHeight
+	if w <= 0 {
+		w = 80
+	}
+	if h <= 0 {
+		h = 24
+	}
+	outerH := m.verboseDrawerOuterHeight()
+	topOuterH := max(6, h-outerH)
+	innerW := max(20, w-4)
+
+	left := TitleStyle.Render("Veil") + "  " + verboseInfoStyle.Render(title)
+	right := InfoStyle.Render(rightHint)
+	header := renderBoxHeader(left, right, innerW)
+	divider := dividerStyle.Render(strings.Repeat("─", innerW))
+	body := header + "\n" + divider + "\n" + content
+
+	topBox := border.Copy().
+		Width(max(20, w-2)).
+		Height(max(4, topOuterH-2)).
+		Padding(0, 1).
+		Render(body)
+
+	if outerH > 0 {
+		return lipgloss.JoinVertical(lipgloss.Left, topBox, m.renderVerboseDrawer())
+	}
+	return topBox
+}

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package clipboard
 
 import (
 	"encoding/binary"
@@ -119,9 +119,9 @@ func setClipboardBytes(format uintptr, data []byte) error {
 	return nil
 }
 
-// copySensitiveClipboard writes text to the Windows clipboard along with OS privacy formats
+// CopySensitive writes text to the Windows clipboard along with OS privacy formats
 // that exclude it from Win+V Clipboard History, Microsoft Cloud Clipboard, and clipboard monitors.
-func copySensitiveClipboard(text string) error {
+func CopySensitive(text string) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
@@ -251,9 +251,9 @@ func clearWinRTClipboardHistory() error {
 	}
 }
 
-// clearClipboardAndHistory clears unpinned Windows Clipboard History (Win+V) via WinRT
+// ClearAndHistory clears unpinned Windows Clipboard History (Win+V) via WinRT
 // and empties the active Win32 clipboard slot. Best-effort: always attempts EmptyClipboard.
-func clearClipboardAndHistory() error {
+func ClearAndHistory() error {
 	histErr := clearWinRTClipboardHistory()
 
 	var emptyErr error

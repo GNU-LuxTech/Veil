@@ -1,4 +1,4 @@
-package main
+package tui
 
 import (
 	"bytes"
@@ -9,11 +9,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/GNU-LuxTech/Veil/internal/vault"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/cretz/bine/tor"
 	"github.com/cretz/bine/torutil"
 	torutil_ed25519 "github.com/cretz/bine/torutil/ed25519"
 )
+
+func withTempVeilDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Cleanup(vault.SetDirOverrideForTest(dir))
+	return dir
+}
 
 func TestExecutePanicWipesMemoryAndPreservesDisk(t *testing.T) {
 	dir := withTempVeilDir(t)
@@ -40,13 +48,13 @@ func TestExecutePanicWipesMemoryAndPreservesDisk(t *testing.T) {
 		panicClearClipboardFunc = prevClip
 	})
 
-	rk := bytes.Repeat([]byte{0xAA}, vaultKeySize)
+	rk := bytes.Repeat([]byte{0xAA}, vault.KeySize)
 	id := ed25519.PrivateKey(bytes.Repeat([]byte{0xBB}, ed25519.PrivateKeySize))
 	tp := []byte("temp-secret")
 	cp := []byte("curr-secret")
 	np := []byte("new-secret")
 
-	m := initialModel(map[string]Contact{
+	m := initialModel(map[string]vault.Contact{
 		"alice": {Name: "Alice", Address: "aliceonion", PubKey: "pk", Verified: true},
 	}, false)
 	m.rootKey = rk
@@ -140,7 +148,7 @@ func TestExecutePanicShredDeletesVeilDir(t *testing.T) {
 		panicClearClipboardFunc = prevClip
 	})
 
-	m := initialModel(map[string]Contact{}, false)
+	m := initialModel(map[string]vault.Contact{}, false)
 	executePanic(&m, true)
 
 	if exitCode != 0 {
@@ -172,7 +180,7 @@ func TestSafeCopyHostWaitAndChatCommands(t *testing.T) {
 	expectedOwnOnion := torutil.OnionServiceIDFromV3PublicKey(torutil_ed25519.PublicKey(pub)) + ".onion"
 
 	// 1. Host wait screen 'c' hotkey
-	m := initialModel(map[string]Contact{}, false)
+	m := initialModel(map[string]vault.Contact{}, false)
 	m.state = StateLoading
 	m.isServer = true
 	m.onion = &tor.OnionService{ID: "testonionaddr"}

@@ -1,0 +1,491 @@
+package tui
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/GNU-LuxTech/Veil/internal/diag"
+	"github.com/GNU-LuxTech/Veil/internal/protocol"
+	"github.com/GNU-LuxTech/Veil/internal/vault"
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// ── Interactive SAS Modal Overlay Controls ────────────────────
+	if m.showSASModal {
+		if m.sasPromptSaveContact {
+			m.sasNickInput, _ = m.sasNickInput.Update(msg)
+			if msg, ok := msg.(tea.KeyMsg); ok {
+				switch msg.Type {
+				case tea.KeyEsc:
+					m.showSASModal = false
+					m.sasPromptSaveContact = false
+					m.sasNickInput.SetValue("")
+					m.appendSystem(cmdStyle.Render("✓ SAS Identity Verified! Session is secure against MitM attacks."))
+					m.refreshChatViewport()
+					return m, nil
+
+				case tea.KeyEnter:
+					nick := strings.TrimSpace(m.sasNickInput.Value())
+					if nick != "" {
+						if err := vault.AddContact(m.rootKey, nick, m.peerAddress, m.peerPubB64, true); err != nil {
+							m.appendSystem("Error saving contact: " + err.Error())
+						} else {
+							m.contacts[strings.ToLower(nick)] = vault.Contact{Name: nick, Address: m.peerAddress, PubKey: m.peerPubB64, Verified: true}
+							m.peerNick = nick
+							m.peerVerified = true
+							suffix := ""
+							if m.burnerMode {
+								suffix = " (RAM only — burner mode)"
+							}
+							m.appendSystem(cmdStyle.Render("✓ Verified contact saved: \"" + nick + "\" → " + m.peerAddress + ".onion" + suffix))
+						}
+					}
+					m.showSASModal = false
+					m.sasPromptSaveContact = false
+					m.sasNickInput.SetValue("")
+					m.appendSystem(cmdStyle.Render("✓ SAS Identity Verified! Session is secure against MitM attacks."))
+					m.refreshChatViewport()
+					return m, nil
+				}
+			}
+			return m, nil
+		}
+
+		if msg, ok := msg.(tea.KeyMsg); ok {
+			switch msg.String() {
+			case "esc", "q", "n", "N":
+				m.showSASModal = false
+				m.sasPromptSaveContact = false
+				m.appendSystem(InfoStyle.Render("SAS verification modal dismissed."))
+				m.refreshChatViewport()
+				return m, nil
+			case "enter", "y", "Y":
+				if m.peerNick != "" {
+					_ = vault.AddContact(m.rootKey, m.peerNick, m.peerAddress, m.peerPubB64, true)
+					m.contacts[strings.ToLower(m.peerNick)] = vault.Contact{Name: m.peerNick, Address: m.peerAddress, PubKey: m.peerPubB64, Verified: true}
+					m.peerVerified = true
+				}
+				if m.peerNick == "" {
+					m.sasPromptSaveContact = true
+					m.sasNickInput.SetValue("")
+					m.sasNickInput.Focus()
+					return m, textinput.Blink
+				}
+				m.showSASModal = false
+				diag.Info("SAS identity verified for %s.onion (key pinned=%v)", m.peerAddress, m.peerNick != "")
+				m.appendSystem(cmdStyle.Render("✓ SAS Identity Verified! Session is secure against MitM attacks."))
+				m.refreshChatViewport()
+				return m, nil
+			}
+		}
+		return m, nil
+	}
+
+	// ── 3-Box Focus Cycle (Tab / Shift+Tab / Esc) ──────────────────
+	// Focus order: Input -> Chat -> Diagnostics (when visible) -> Input.
+	if keyMsg, ok := msg.(tea.KeyMsg); ok {
+		switch keyMsg.Type {
+		case tea.KeyTab:
+			cmd := m.cycleChatFocus(true)
+			return m, cmd
+		case tea.KeyShiftTab:
+			cmd := m.cycleChatFocus(false)
+			return m, cmd
+		}
+		if m.chatFocus != FocusInput {
+			if keyMsg.Type == tea.KeyEsc {
+				cmd := m.setChatFocus(FocusInput)
+				return m, cmd
+			}
+			if m.chatFocus == FocusChat {
+				m.handleChatScroll(keyMsg)
+			} else if m.chatFocus == FocusDiagnostics {
+				m.handleVerboseScroll(keyMsg)
+			}
+			return m, nil
+		}
+	}
+
+	var tiCmd tea.Cmd
+	m.textarea, tiCmd = m.textarea.Update(msg)
+
+	switch msg := msg.(type) {
+	case tea.KeyMsg:
+		if msg.Type == tea.KeyEnter {
+			content := strings.TrimSpace(m.textarea.Value())
+			m.textarea.Reset()
+			if content == "" {
+				return m, tiCmd
+			}
+			if handled, cmd := m.handleSlashCommand(content, tiCmd); handled {
+				return m, cmd
+			}
+			// Regular message — pad, encrypt & send.
+			if err := m.sess.SendFrame(protocol.MsgTypeChat, []byte(content)); err != nil {
+				m.appendSystem("Failed to send message: " + err.Error())
+			} else {
+				m.messages = append(m.messages, myMsgStyle.Render("YOU: ")+content)
+			}
+			m.refreshChatViewport()
+		}
+
+	case circuitSnapshotMsg:
+		if len(msg.lines) == 0 {
+			m.appendSystem(InfoStyle.Render("No Tor circuit details available."))
+		} else {
+			var b strings.Builder
+			b.WriteString("Tor Circuit Snapshot:")
+			for _, l := range msg.lines {
+				b.WriteString("\n  " + l)
+			}
+			m.appendSystem(verboseCircuitStyle.Render(b.String()))
+		}
+		m.refreshChatViewport()
+		return m, tiCmd
+
+	case fileProgressMsg:
+		if m.activeTransfer != nil && m.activeTransfer.IsSending {
+			if msg.err != nil {
+				m.appendSystem("File upload error: " + msg.err.Error())
+				m.activeTransfer = nil
+			} else {
+				m.activeTransfer.Transferred = msg.transferred
+				pLine := renderProgressBar(msg.transferred, msg.total, m.activeTransfer.StartTime, true)
+				if m.activeTransfer.ProgressMsgIdx < len(m.messages) {
+					m.messages[m.activeTransfer.ProgressMsgIdx] = pLine
+				}
+				if msg.done {
+					diag.Info("file upload complete: %q (%s, fixed 32 KiB AEAD chunks)", m.activeTransfer.FileName, formatSize(msg.total))
+					m.messages[m.activeTransfer.ProgressMsgIdx] = cmdStyle.Render(fmt.Sprintf("✓ File transfer complete: \"%s\" sent successfully.", m.activeTransfer.FileName))
+					m.activeTransfer = nil
+				} else {
+					m.refreshChatViewport()
+					return m, tea.Batch(tiCmd, waitForProgressMsg(m.progressSub))
+				}
+			}
+		}
+		m.refreshChatViewport()
+		return m, tiCmd
+
+	case chatMsg:
+		if msg.fileOffer != nil {
+			if m.autoAccept && m.peerNick != "" {
+				if safeName, err := protocol.SanitizeDownloadName(msg.fileOffer.Name); err != nil {
+					m.sess.SendFrame(protocol.MsgTypeFileResponse, []byte{0x00})
+					m.appendSystem(ErrorStyle.Render("Blocked unsafe auto-accept file offer filename: " + err.Error()))
+				} else {
+					home, _ := os.UserHomeDir()
+					destDir := filepath.Join(home, "Downloads")
+					os.MkdirAll(destDir, 0755)
+					destPath := filepath.Join(destDir, safeName)
+
+					f, err := os.Create(destPath)
+					if err == nil {
+						m.activeTransfer = &TransferState{
+							FileName:    safeName,
+							TotalSize:   msg.fileOffer.Size,
+							Transferred: 0,
+							StartTime:   time.Now(),
+							IsSending:   false,
+							OutputFile:  f,
+						}
+						m.sess.SendFrame(protocol.MsgTypeFileResponse, []byte{0x01})
+						m.appendSystem(cmdStyle.Render(fmt.Sprintf("Auto-accepted file \"%s\". Receiving...", safeName)))
+						progressLine := renderProgressBar(0, msg.fileOffer.Size, time.Now(), false)
+						m.messages = append(m.messages, progressLine)
+						m.activeTransfer.ProgressMsgIdx = len(m.messages) - 1
+					} else {
+						m.appendSystem("Error creating file: " + err.Error())
+					}
+				}
+			} else {
+				m.pendingOffer = msg.fileOffer
+				m.appendSystem(PromptStyle.Render(fmt.Sprintf("Incoming file offer: \"%s\" (%s). Type /accept or /reject.", msg.fileOffer.Name, formatSize(msg.fileOffer.Size))))
+			}
+		} else if msg.fileResponse != nil {
+			if *msg.fileResponse {
+				if m.sendingFilePath != "" {
+					info, err := os.Stat(m.sendingFilePath)
+					if err == nil {
+						m.activeTransfer = &TransferState{
+							FileName:    filepath.Base(m.sendingFilePath),
+							TotalSize:   info.Size(),
+							Transferred: 0,
+							StartTime:   time.Now(),
+							IsSending:   true,
+						}
+						m.appendSystem(cmdStyle.Render(fmt.Sprintf("Peer accepted \"%s\". Starting upload...", m.activeTransfer.FileName)))
+						pLine := renderProgressBar(0, info.Size(), time.Now(), true)
+						m.messages = append(m.messages, pLine)
+						m.activeTransfer.ProgressMsgIdx = len(m.messages) - 1
+						m.progressSub = make(chan fileProgressMsg, 100)
+						sendCmd := sendFileChunksCmd(m.sess, m.sendingFilePath, m.progressSub)
+						m.refreshChatViewport()
+						return m, tea.Batch(tiCmd, sendCmd, waitForChatMsg(m.chatSub))
+					}
+				}
+			} else {
+				m.appendSystem(InfoStyle.Render("Peer rejected file offer."))
+				m.sendingFilePath = ""
+			}
+		} else if msg.fileChunk != nil {
+			if m.activeTransfer != nil && !m.activeTransfer.IsSending && m.activeTransfer.OutputFile != nil {
+				n, err := m.activeTransfer.OutputFile.Write(msg.fileChunk)
+				if err != nil {
+					m.appendSystem("File write error: " + err.Error())
+					m.activeTransfer.OutputFile.Close()
+					m.activeTransfer = nil
+				} else {
+					m.activeTransfer.Transferred += int64(n)
+					pLine := renderProgressBar(m.activeTransfer.Transferred, m.activeTransfer.TotalSize, m.activeTransfer.StartTime, false)
+					if m.activeTransfer.ProgressMsgIdx < len(m.messages) {
+						m.messages[m.activeTransfer.ProgressMsgIdx] = pLine
+					}
+					if m.activeTransfer.Transferred >= m.activeTransfer.TotalSize {
+						destPath := m.activeTransfer.OutputFile.Name()
+						m.activeTransfer.OutputFile.Close()
+						diag.Info("file download complete: %q (%s, fixed 32 KiB AEAD chunks)", m.activeTransfer.FileName, formatSize(m.activeTransfer.TotalSize))
+						m.messages[m.activeTransfer.ProgressMsgIdx] = cmdStyle.Render(fmt.Sprintf("✓ File received: \"%s\" saved to %s", m.activeTransfer.FileName, destPath))
+						m.activeTransfer = nil
+					}
+				}
+			}
+		} else if msg.system {
+			m.appendSystem(msg.content)
+		} else {
+			m.messages = append(m.messages, peerMsgStyle.Render(m.peerDisplayName()+": ")+msg.content)
+		}
+		m.refreshChatViewport()
+		if !msg.dropped {
+			return m, tea.Batch(tiCmd, waitForChatMsg(m.chatSub))
+		}
+		return m, tiCmd
+	}
+	return m, tiCmd
+}
+
+func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.Cmd) {
+	if content == "/help" {
+		helpText := "Available Chat Commands:\n" +
+			"  /help              Show this help message\n" +
+			"  /sas               Display NATO Short Authentication String (SAS)\n" +
+			"  /verify            Display NATO SAS & fingerprint verification instructions\n" +
+			"  /verbose on | off  Turn live diagnostics drawer on or off (Ctrl+L hides/shows; Tab scrolls)\n" +
+			"  /circuit [all]     Print active Tor circuit hops (use 'all' for every built circuit)\n" +
+			"  /copy              Copy your .onion safely (excluded from Win+V & Cloud Clipboard)\n" +
+			"  /copy peer         Copy peer's .onion safely (excluded from Win+V & Cloud Clipboard)\n" +
+			"  /add <name>        Save current peer to contacts\n" +
+			"  /remove <name>     Remove a contact by nickname\n" +
+			"  /send <path>       Transfer a file to active peer\n" +
+			"  /accept            Accept an incoming file offer\n" +
+			"  /reject            Reject an incoming file offer\n" +
+			"  /panic             Emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)\n" +
+			"  /panic --shred     Emergency wipe AND shred/delete ~/.veil/ (incl. Tor logs/state) on disk"
+		m.appendSystem(helpText)
+		m.refreshChatViewport()
+		return true, tiCmd
+	}
+
+	if content == "/verbose" || strings.HasPrefix(content, "/verbose ") {
+		arg := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(content, "/verbose")))
+		switch arg {
+		case "on":
+			cmd := m.setVerboseModeUI(true)
+			m.appendSystem(cmdStyle.Render("✓ Verbose diagnostics ON (Ctrl+L hides/shows drawer, Tab focuses drawer, /verbose off disables)."))
+			m.refreshChatViewport()
+			return true, tea.Batch(tiCmd, cmd)
+		case "off":
+			cmd := m.setVerboseModeUI(false)
+			m.appendSystem(InfoStyle.Render("Verbose diagnostics OFF (/verbose on to re-enable)."))
+			m.refreshChatViewport()
+			return true, tea.Batch(tiCmd, cmd)
+		default:
+			m.appendSystem("Usage: /verbose on | off")
+			m.refreshChatViewport()
+			return true, tiCmd
+		}
+	}
+
+	if content == "/circuit" || strings.HasPrefix(content, "/circuit ") {
+		arg := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(content, "/circuit")))
+		if arg != "" && arg != "all" {
+			m.appendSystem("Usage: /circuit [all]")
+			m.refreshChatViewport()
+			return true, tiCmd
+		}
+		if m.t == nil || m.t.Control == nil {
+			m.appendSystem(InfoStyle.Render("Tor control port is not active in this session."))
+			m.refreshChatViewport()
+			return true, tiCmd
+		}
+		showAll := arg == "all"
+		if showAll {
+			m.appendSystem(InfoStyle.Render("Querying Tor control port for all built circuits..."))
+		} else {
+			m.appendSystem(InfoStyle.Render("Querying Tor control port for active session circuits..."))
+		}
+		m.refreshChatViewport()
+		return true, tea.Batch(tiCmd, fetchCircuitReportCmd(m.t, showAll))
+	}
+
+	if content == "/copy" {
+		addr := m.ownOnionAddress()
+		if addr == "" {
+			m.appendSystem(ErrorStyle.Render("No .onion address available to copy."))
+		} else if err := copyClipboardFunc(addr); err != nil {
+			m.appendSystem(ErrorStyle.Render("Clipboard copy failed: " + err.Error()))
+		} else {
+			m.appendSystem(cmdStyle.Render("✓ Copied your .onion address safely (Win+V & Cloud Clipboard excluded)."))
+			diag.Info("copied own .onion address safely to clipboard (Win+V & Cloud Clipboard excluded)")
+		}
+		m.refreshChatViewport()
+		return true, tiCmd
+	}
+
+	if content == "/copy peer" {
+		if m.peerAddress == "" {
+			m.appendSystem(ErrorStyle.Render("No peer .onion address available to copy."))
+		} else if err := copyClipboardFunc(m.peerAddress + ".onion"); err != nil {
+			m.appendSystem(ErrorStyle.Render("Clipboard copy failed: " + err.Error()))
+		} else {
+			m.appendSystem(cmdStyle.Render("✓ Copied peer .onion address safely (Win+V & Cloud Clipboard excluded)."))
+			diag.Info("copied peer .onion address safely to clipboard (Win+V & Cloud Clipboard excluded)")
+		}
+		m.refreshChatViewport()
+		return true, tiCmd
+	}
+
+	if content == "/panic" {
+		executePanic(m, false)
+		return true, tea.Quit
+	}
+
+	if content == "/panic --shred" {
+		executePanic(m, true)
+		return true, tea.Quit
+	}
+
+	if content == "/sas" || content == "/verify" {
+		m.showSASModal = true
+		return true, tiCmd
+	}
+
+	if strings.HasPrefix(content, "/add ") {
+		nickname := strings.TrimSpace(strings.TrimPrefix(content, "/add "))
+		if nickname == "" {
+			m.appendSystem("Usage: /add <nickname>")
+		} else if err := vault.AddContact(m.rootKey, nickname, m.peerAddress, m.peerPubB64, m.peerVerified); err != nil {
+			m.appendSystem("Error saving contact: " + err.Error())
+		} else {
+			m.contacts[strings.ToLower(nickname)] = vault.Contact{Name: nickname, Address: m.peerAddress, PubKey: m.peerPubB64, Verified: m.peerVerified}
+			m.peerNick = nickname
+			suffix := ""
+			if m.burnerMode {
+				suffix = " (RAM only — burner mode)"
+			}
+			m.appendSystem(cmdStyle.Render("✓ Contact saved: \"" + nickname + "\" → " + m.peerAddress + ".onion" + suffix))
+		}
+		m.refreshChatViewport()
+		return true, tiCmd
+	}
+
+	if strings.HasPrefix(content, "/remove ") {
+		nickname := strings.TrimSpace(strings.TrimPrefix(content, "/remove "))
+		if nickname == "" {
+			m.appendSystem("Usage: /remove <nickname>")
+		} else if err := vault.RemoveContact(m.rootKey, nickname); err != nil {
+			m.appendSystem("Error: " + err.Error())
+		} else {
+			delete(m.contacts, strings.ToLower(nickname))
+			if strings.EqualFold(m.peerNick, nickname) {
+				m.peerNick = ""
+			}
+			m.appendSystem(cmdStyle.Render("✓ Contact removed: \"" + nickname + "\""))
+		}
+		m.refreshChatViewport()
+		return true, tiCmd
+	}
+
+	if strings.HasPrefix(content, "/send ") {
+		filePath := strings.TrimSpace(strings.TrimPrefix(content, "/send "))
+		filePath = strings.Trim(filePath, "\"'")
+		if filePath == "" {
+			m.appendSystem("Usage: /send <file_path>")
+		} else if info, err := os.Stat(filePath); err != nil {
+			m.appendSystem("Error: file not found or inaccessible: " + err.Error())
+		} else if info.IsDir() {
+			m.appendSystem("Error: specified path is a directory, not a file.")
+		} else {
+			m.sendingFilePath = filePath
+			offer := protocol.FileOfferPayload{
+				Name: filepath.Base(filePath),
+				Size: info.Size(),
+			}
+			payload, _ := json.Marshal(offer)
+			if err := m.sess.SendFrame(protocol.MsgTypeFileOffer, payload); err != nil {
+				m.appendSystem("Failed to send file offer: " + err.Error())
+			} else {
+				m.appendSystem(cmdStyle.Render(fmt.Sprintf("Sent file offer: \"%s\" (%s). Waiting for peer...", offer.Name, formatSize(offer.Size))))
+			}
+		}
+		m.refreshChatViewport()
+		return true, tiCmd
+	}
+
+	if content == "/accept" {
+		if m.pendingOffer == nil {
+			m.appendSystem("No pending file offer to accept.")
+		} else if safeName, err := protocol.SanitizeDownloadName(m.pendingOffer.Name); err != nil {
+			m.sess.SendFrame(protocol.MsgTypeFileResponse, []byte{0x00})
+			m.appendSystem(ErrorStyle.Render("Blocked unsafe file offer filename: " + err.Error()))
+			m.pendingOffer = nil
+		} else {
+			home, _ := os.UserHomeDir()
+			destDir := filepath.Join(home, "Downloads")
+			os.MkdirAll(destDir, 0755)
+			destPath := filepath.Join(destDir, safeName)
+
+			f, err := os.Create(destPath)
+			if err != nil {
+				m.appendSystem("Error creating destination file: " + err.Error())
+			} else {
+				m.activeTransfer = &TransferState{
+					FileName:    safeName,
+					TotalSize:   m.pendingOffer.Size,
+					Transferred: 0,
+					StartTime:   time.Now(),
+					IsSending:   false,
+					OutputFile:  f,
+				}
+				m.sess.SendFrame(protocol.MsgTypeFileResponse, []byte{0x01})
+				m.appendSystem(cmdStyle.Render(fmt.Sprintf("Accepted file \"%s\". Receiving...", safeName)))
+				progressLine := renderProgressBar(0, m.pendingOffer.Size, time.Now(), false)
+				m.messages = append(m.messages, progressLine)
+				m.activeTransfer.ProgressMsgIdx = len(m.messages) - 1
+				m.pendingOffer = nil
+			}
+		}
+		m.refreshChatViewport()
+		return true, tiCmd
+	}
+
+	if content == "/reject" {
+		if m.pendingOffer == nil {
+			m.appendSystem("No pending file offer to reject.")
+		} else {
+			m.sess.SendFrame(protocol.MsgTypeFileResponse, []byte{0x00})
+			m.appendSystem(cmdStyle.Render(fmt.Sprintf("Rejected file offer for \"%s\".", m.pendingOffer.Name)))
+			m.pendingOffer = nil
+		}
+		m.refreshChatViewport()
+		return true, tiCmd
+	}
+
+	return false, nil
+}

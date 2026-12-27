@@ -1,6 +1,6 @@
 # Binaries
 *.exe
-!tor.exe
+!internal/tor/tor.exe
 *.exe~
 *.dll
 *.so
