@@ -114,8 +114,10 @@ type fileProgressMsg struct {
 	err         error
 }
 
+const splashPulseInterval = 700 * time.Millisecond
+
 // Async Bubble Tea messages.
-type splashTickMsg struct{}
+type splashPulseTickMsg struct{}
 type torStartedMsg struct{ tor *tor.Tor }
 type onionCreatedMsg struct{ onion *tor.OnionService }
 type incomingConnectionMsg struct {
@@ -200,7 +202,8 @@ type uiModel struct {
 	quietMode        bool
 	copyStatusMsg    string
 	supportStatusMsg string
-	nextState        AppState // State to transition to after splash screen finishes
+	nextState        AppState // State to transition to after splash screen is dismissed
+	splashPulseOn    bool     // Toggles the subtle pulse on the splash screen prompt
 
 	// File transfer state
 	pendingOffer    *protocol.FileOfferPayload
@@ -301,6 +304,9 @@ func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
 
 	return uiModel{
 		state:           StateMainMenu,
+		nextState:       StateMainMenu,
+		burnerMode:      burner,
+		splashPulseOn:   true,
 		contacts:        contacts,
 		passphraseInput: pi,
 		list:            l,
@@ -344,11 +350,21 @@ func buildContactsList(contacts map[string]vault.Contact, w, h int) list.Model {
 	return cl
 }
 
+func splashPulseCmd() tea.Cmd {
+	return tea.Tick(splashPulseInterval, func(time.Time) tea.Msg {
+		return splashPulseTickMsg{}
+	})
+}
+
+// shouldShowSplash reports whether Veil should launch on the interactive standby splash screen.
+// Targeted CLI modes (--listen, --connect, --change-passphrase) and --quiet bypass the splash.
+func shouldShowSplash(cfg Config) bool {
+	return !cfg.Quiet && !cfg.Listen && cfg.Connect == "" && !cfg.ChangePass
+}
+
 func (m uiModel) Init() tea.Cmd {
 	if m.state == StateSplash {
-		return tea.Tick(750*time.Millisecond, func(t time.Time) tea.Msg {
-			return splashTickMsg{}
-		})
+		return splashPulseCmd()
 	}
 	if m.state == StateLoading {
 		return tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
@@ -418,10 +434,11 @@ func Run(cfg Config) error {
 		}
 	}
 
-	// Apply splash state unless suppressed by --quiet or CLI fast-track (--listen / --connect)
-	if !cfg.Quiet && !cfg.Listen && cfg.Connect == "" {
+	// Apply interactive standby splash unless suppressed by --quiet or targeted CLI modes.
+	if shouldShowSplash(cfg) {
 		m.state = StateSplash
 		m.nextState = destState
+		m.splashPulseOn = true
 	} else {
 		m.state = destState
 	}

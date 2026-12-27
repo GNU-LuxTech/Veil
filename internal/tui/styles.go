@@ -25,8 +25,13 @@ var (
 	focusedBoxStyle     = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#6124DF"))
 	chatBoxStyle        = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#4A3A7A"))
 	alertBoxStyle       = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("196"))
-	dividerStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("238"))
-	verboseInfoStyle    = diag.InfoStyle
-	verboseCircuitStyle = diag.CircuitStyle
-	drawerTitleStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true)
+	dividerStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("238"))
+	verboseInfoStyle        = diag.InfoStyle
+	verboseCircuitStyle     = diag.CircuitStyle
+	drawerTitleStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true)
+	splashLogoStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#6124DF")).Bold(true)
+	splashSubtitleStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("241")).Italic(true)
+	splashBurnerBadgeStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("220")).Background(lipgloss.Color("236")).Bold(true).Padding(0, 1)
+	splashPromptBrightStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("255")).Bold(true)
+	splashPromptDimStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("241")).Faint(true)
 )

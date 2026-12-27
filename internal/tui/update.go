@@ -24,19 +24,12 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.syncVerboseViewport()
 		return m, nil
 
-	case splashTickMsg:
+	case splashPulseTickMsg:
 		if m.state == StateSplash {
-			m.state = m.nextState
-			m.recalcLayout()
-			if m.state == StateLoading {
-				m.syncVerboseViewport()
-				return m, tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
-			}
-			if m.state == StateCreatePassphrase || m.state == StateEnterPassphrase || m.state == StateChangePassphrase {
-				return m, textinput.Blink
-			}
-			return m, nil
+			m.splashPulseOn = !m.splashPulseOn
+			return m, splashPulseCmd()
 		}
+		return m, nil
 
 	case tea.KeyMsg:
 		if msg.Type == tea.KeyF12 {
@@ -78,6 +71,27 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	// State-machine updates
 	switch m.state {
+
+	case StateSplash:
+		switch msg.(type) {
+		case tea.KeyMsg:
+			dest := m.nextState
+			if dest == StateSplash {
+				dest = StateMainMenu
+			}
+			m.state = dest
+			m.recalcLayout()
+			if m.state == StateLoading {
+				m.syncVerboseViewport()
+				return m, tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
+			}
+			if m.state == StateCreatePassphrase || m.state == StateEnterPassphrase || m.state == StateChangePassphrase {
+				m.passphraseInput.Focus()
+				return m, textinput.Blink
+			}
+			return m, nil
+		}
+		return m, nil
 
 	case StateCreatePassphrase:
 		var cmd tea.Cmd

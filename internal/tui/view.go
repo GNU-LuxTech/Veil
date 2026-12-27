@@ -50,42 +50,73 @@ func (m *uiModel) appendSystem(msg string) {
 	m.messages = append(m.messages, InfoStyle.Render(msg))
 }
 
-func (m uiModel) View() string {
-	switch m.state {
-
-	case StateSplash:
-		logoASCII := `
- ██╗   ██╗███████╗██╗██╗     
+const splashLogoASCII = ` ██╗   ██╗███████╗██╗██╗     
  ██║   ██║██╔════╝██║██║     
  ██║   ██║█████╗  ██║██║     
  ╚██╗ ██╔╝██╔══╝  ██║██║     
   ╚████╔╝ ███████╗██║███████╗
    ╚═══╝  ╚══════╝╚═╝╚══════╝`
 
-		logoStyle := lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#6124DF")).
-			Bold(true)
+func (m uiModel) renderSplash() string {
+	w, h := m.windowWidth, m.windowHeight
+	if w <= 0 {
+		w = 80
+	}
+	if h <= 0 {
+		h = 24
+	}
 
-		subtitleStyle := lipgloss.NewStyle().
-			Foreground(lipgloss.Color("241")).
-			Italic(true)
+	centerParts := []string{
+		splashLogoStyle.Render(splashLogoASCII),
+		"",
+		splashSubtitleStyle.Render("Ephemeral • Encrypted • Untraced"),
+	}
+	if m.burnerMode {
+		centerParts = append(centerParts, "", splashBurnerBadgeStyle.Render("BURNER MODE · RAM-ONLY"))
+	}
 
-		splashBox := lipgloss.JoinVertical(
-			lipgloss.Center,
-			logoStyle.Render(logoASCII),
-			"",
-			subtitleStyle.Render("Ephemeral • Encrypted • Untraced"),
-			"",
-			InfoStyle.Render(LicenseFooterLine),
-		)
+	promptStyle := splashPromptBrightStyle
+	if !m.splashPulseOn {
+		promptStyle = splashPromptDimStyle
+	}
+	centerParts = append(centerParts, "", "", promptStyle.Render("Press any key to start"))
 
-		return lipgloss.Place(
-			m.windowWidth,
-			m.windowHeight,
-			lipgloss.Center,
-			lipgloss.Center,
-			splashBox,
-		)
+	centerBlock := lipgloss.JoinVertical(lipgloss.Center, centerParts...)
+
+	footerW := max(20, w-4)
+	footerText := InfoStyle.Copy().
+		Width(footerW).
+		Align(lipgloss.Center).
+		Render(LicenseFooterLine)
+	footerBlock := lipgloss.PlaceHorizontal(w, lipgloss.Center, footerText)
+
+	centerH := lipgloss.Height(centerBlock)
+	footerH := lipgloss.Height(footerBlock)
+
+	// Tight terminal fallback: keep everything vertically centered without clipping.
+	if h < centerH+footerH+1 {
+		combined := lipgloss.JoinVertical(lipgloss.Center, centerBlock, "", footerBlock)
+		return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, combined)
+	}
+
+	bottomPad := 0
+	if h >= centerH+footerH+3 {
+		bottomPad = 1
+	}
+	bodyH := h - footerH - bottomPad
+	topArea := lipgloss.Place(w, bodyH, lipgloss.Center, lipgloss.Center, centerBlock)
+
+	if bottomPad > 0 {
+		return lipgloss.JoinVertical(lipgloss.Left, topArea, footerBlock, "")
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, topArea, footerBlock)
+}
+
+func (m uiModel) View() string {
+	switch m.state {
+
+	case StateSplash:
+		return m.renderSplash()
 
 	case StateCreatePassphrase:
 		prompt := "Create a master passphrase to secure your local identity:"
