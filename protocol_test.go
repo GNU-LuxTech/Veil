@@ -388,16 +388,18 @@ func TestServerAutoAcceptAndMismatchSendsAcceptByte(t *testing.T) {
 
 func TestVerboseModeDoesNotLeakSessionKey(t *testing.T) {
 	origStderr := os.Stderr
-	origVerbose := verboseMode
+	origVerbose := isVerboseEnabled()
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatalf("os.Pipe failed: %v", err)
 	}
 	os.Stderr = w
-	verboseMode = true
+	vHub.Wipe()
+	setVerboseEnabled(true)
 	t.Cleanup(func() {
 		os.Stderr = origStderr
-		verboseMode = origVerbose
+		setVerboseEnabled(origVerbose)
+		vHub.Wipe()
 	})
 
 	_, cPriv, _ := ed25519.GenerateKey(rand.Reader)

@@ -298,11 +298,16 @@ func wipeModelMemory(m *uiModel) {
 	m.fatalError = ""
 
 	m.viewport.SetContent("")
+	m.verboseViewport.SetContent("")
+	m.verboseFocused = false
+	m.verboseDummyTx = 0
+	m.verboseDummyRx = 0
 	m.textarea.Reset()
 	m.passphraseInput.SetValue("")
 	m.textinput.SetValue("")
 	m.joinNickInput.SetValue("")
 	m.sasNickInput.SetValue("")
+	vHub.Wipe()
 
 	runtime.GC()
 	debug.FreeOSMemory()

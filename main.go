@@ -31,7 +31,6 @@ import (
 	"crypto/rand"
 	_ "embed"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -72,39 +71,14 @@ var (
 	errorStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Bold(true)
 	promptStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("220")).Bold(true)
 	cmdStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("75")).Italic(true)
-	focusedStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("205"))
-	dimStyle     = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("241"))
-	verboseStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Faint(true) // dim cyan for -v output
+	focusedStyle        = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("205"))
+	dimStyle            = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("241"))
+	verboseStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Faint(true)  // dim cyan for [DEBUG]
+	verboseInfoStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("255"))              // white for [INFO]
+	verboseCircuitStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("220"))              // yellow for [CIRCUIT]
+	verboseWarnStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Bold(true)   // bold red for [WARN]
+	drawerTitleStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true)
 )
-
-// -------------------------------------------------------------------------------------
-// VERBOSE MODE
-// -------------------------------------------------------------------------------------
-
-// verboseMode is set to true when the -v flag is passed. It gates all vlog() calls.
-// Output goes to stderr so it never corrupts the Bubble Tea alt-screen on stdout.
-var verboseMode bool
-
-// vlog prints a single diagnostic line to stderr, styled with verboseStyle.
-// It is a no-op when verboseMode is false.
-// IMPORTANT: vlog never prints raw secret material (keys, shared secrets).
-// It shows that a step occurred and at most a short hex prefix of a public value.
-func vlog(format string, args ...interface{}) {
-	if !verboseMode {
-		return
-	}
-	line := fmt.Sprintf("[veil:v] "+format, args...)
-	fmt.Fprintln(os.Stderr, verboseStyle.Render(line))
-}
-
-// shortHex returns the first n bytes of b encoded as upper-case hex, followed by "...".
-// Used to show a non-secret identifier without leaking full key material.
-func shortHex(b []byte, n int) string {
-	if len(b) > n {
-		b = b[:n]
-	}
-	return strings.ToUpper(hex.EncodeToString(b)) + "..."
-}
 
 // -------------------------------------------------------------------------------------
 // APP STATES
@@ -221,6 +195,9 @@ type chatMsg struct {
 type chatStream struct {
 	ch <-chan chatMsg
 }
+type circuitSnapshotMsg struct {
+	lines []string
+}
 
 // -------------------------------------------------------------------------------------
 // CORE UI MODEL
@@ -291,6 +268,14 @@ type uiModel struct {
 	messages     []string
 	windowWidth  int
 	windowHeight int
+
+	// Diagnostics Drawer (-v / Ctrl+L)
+	showVerboseDrawer bool
+	verboseFocused    bool
+	verboseAutoTail   bool
+	verboseViewport   viewport.Model
+	verboseDummyTx    uint64
+	verboseDummyRx    uint64
 }
 
 func initialModel(contacts map[string]Contact, burner bool) uiModel {
@@ -342,6 +327,7 @@ func initialModel(contacts map[string]Contact, burner bool) uiModel {
 	ta.KeyMap.InsertNewline.SetEnabled(false)
 
 	vp := viewport.New(80, 20)
+	vvp := viewport.New(76, 6)
 
 	// Nickname Input (for saving contacts from Join screen)
 	ni := textinput.New()
@@ -367,7 +353,11 @@ func initialModel(contacts map[string]Contact, burner bool) uiModel {
 		sasNickInput:    sni,
 		textarea:        ta,
 		viewport:        vp,
+		verboseViewport: vvp,
+		verboseAutoTail: true,
 		messages:        []string{},
+		windowWidth:     80,
+		windowHeight:    24,
 	}
 }
 
@@ -410,10 +400,16 @@ func (m uiModel) Init() tea.Cmd {
 func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Global keybinds & window resize
 	switch msg := msg.(type) {
+	case verboseUpdateMsg:
+		m.syncVerboseViewport()
+		return m, nil
+
 	case splashTickMsg:
 		if m.state == StateSplash {
 			m.state = m.nextState
+			m.recalcLayout()
 			if m.state == StateLoading {
+				m.syncVerboseViewport()
 				return m, tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
 			}
 			if m.state == StateCreatePassphrase || m.state == StateEnterPassphrase || m.state == StateChangePassphrase {
@@ -436,30 +432,21 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			wipeBytes(m.tempPassBuf)
 			wipeBytes(m.changePassCurBuf)
 			wipeBytes(m.changePassNewBuf)
+			vHub.Wipe()
 			if m.t != nil {
 				m.t.Close()
 			}
 			return m, tea.Quit
 		}
+		if msg.Type == tea.KeyCtrlL {
+			cmd := m.toggleVerboseDrawerVisibility()
+			return m, cmd
+		}
 	case tea.WindowSizeMsg:
 		m.windowWidth = msg.Width
 		m.windowHeight = msg.Height
-
-		m.list.SetSize(msg.Width, msg.Height)
-		m.textinput.Width = msg.Width - 4
-
-		headerHeight := 1
-		footerHeight := m.textarea.Height() + 1
-		m.viewport.Width = msg.Width
-		m.viewport.Height = msg.Height - (headerHeight + footerHeight)
-		m.textarea.SetWidth(msg.Width)
-
-		// Resize contacts list: half height for the join screen
-		contactsH := msg.Height/2 - 4
-		if contactsH < 3 {
-			contactsH = 3
-		}
-		m.contactsList.SetSize(msg.Width-4, contactsH)
+		m.recalcLayout()
+		m.syncVerboseViewport()
 	}
 
 	// State-machine updates
@@ -522,8 +509,11 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.contacts = contacts
 				m.confirmMode = false
 				m.passphraseErr = ""
+				vlogInfo("vault.key created and identity/contacts encrypted via HKDF-SHA256")
 				if m.isServer || m.peerAddress != "" {
 					m.state = StateLoading
+					m.recalcLayout()
+					m.syncVerboseViewport()
 					return m, tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
 				}
 				m.state = StateMainMenu
@@ -567,11 +557,15 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.myIdentity = priv
 				m.contacts = contacts
 				m.passphraseErr = ""
+				vlogInfo("vault.key unlocked (%d contacts loaded)", len(contacts))
 				if rotated {
+					vlogInfo("identity.key rotated — generated new Ed25519 .onion keypair")
 					m.menuStatusMsg = cmdStyle.Render("✓ identity.key was missing — generated a new .onion identity (contacts preserved).")
 				}
 				if m.isServer || m.peerAddress != "" {
 					m.state = StateLoading
+					m.recalcLayout()
+					m.syncVerboseViewport()
 					return m, tea.Batch(m.spinner.Tick, startTorCmd(m.isServer))
 				}
 				m.state = StateMainMenu
@@ -676,6 +670,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.menuStatusMsg = ""
 					m.isServer = true
 					m.state = StateLoading
+					m.recalcLayout()
+					m.syncVerboseViewport()
 					m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
 					return m, tea.Batch(m.spinner.Tick, startTorCmd(true))
 				} else if ok && i == "Join a Chat (Connect)" {
@@ -780,6 +776,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if targetAddress != "" {
 					m.peerAddress = targetAddress
 					m.state = StateLoading
+					m.recalcLayout()
+					m.syncVerboseViewport()
 					m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
 					return m, tea.Batch(m.spinner.Tick, startTorCmd(false))
 				}
@@ -837,11 +835,15 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		switch msg := msg.(type) {
 		case tea.KeyMsg:
+			if m.showVerboseDrawer && m.handleVerboseScroll(msg) {
+				return m, cmd
+			}
 			if m.isServer && m.onion != nil && strings.ToLower(msg.String()) == "c" {
 				if err := copyClipboardFunc(m.onion.ID + ".onion"); err != nil {
 					m.copyStatusMsg = errorStyle.Render("Clipboard copy failed: " + err.Error())
 				} else {
 					m.copyStatusMsg = cmdStyle.Render("✓ Copied .onion safely (excluded from Win+V & Cloud Clipboard)")
+					vlogInfo("copied own .onion address safely to clipboard (Win+V & Cloud Clipboard excluded)")
 				}
 				return m, cmd
 			}
@@ -859,7 +861,11 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.onion = msg.onion
 			m.copyStatusMsg = ""
 			m.loadingMsg = "Listening at " + msg.onion.ID + ".onion\nWaiting for connections..."
-			return m, tea.Batch(cmd, acceptConnectionCmd(msg.onion, m.myIdentity))
+			cmds := []tea.Cmd{cmd, acceptConnectionCmd(msg.onion, m.myIdentity)}
+			if isVerboseEnabled() && m.t != nil {
+				cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
+			}
+			return m, tea.Batch(cmds...)
 
 		case incomingConnectionMsg:
 			m.conn = msg.conn
@@ -878,6 +884,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if c.PubKey != "" && c.PubKey != m.peerPubB64 {
 					m.keyMismatchDetected = true
 					m.state = StateKeyMismatchWarning
+					m.recalcLayout()
+					vlogWarn("SECURITY WARNING: peer Ed25519 key does not match pinned contact %q", c.Name)
 					return m, nil
 				}
 				if c.Verified && (c.PubKey == "" || c.PubKey == m.peerPubB64) {
@@ -895,6 +903,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				m.state = StateChat
+				m.recalcLayout()
 				m.appendSystem(fmt.Sprintf("Auto-accepted connection from %s (%s.onion)", m.peerNick, m.peerAddress))
 				if m.peerVerified {
 					m.appendSystem(cmdStyle.Render("✓ Peer identity: VERIFIED"))
@@ -905,9 +914,14 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
 				}
 				m.chatSub = startReader(m.sess)
-				return m, tea.Batch(cmd, waitForChatMsg(m.chatSub), textarea.Blink)
+				cmds := []tea.Cmd{cmd, waitForChatMsg(m.chatSub), textarea.Blink}
+				if isVerboseEnabled() && m.t != nil {
+					cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
+				}
+				return m, tea.Batch(cmds...)
 			}
 			m.state = StatePrompt
+			m.recalcLayout()
 			return m, nil
 
 		case connectedMsg:
@@ -927,6 +941,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if c.PubKey != "" && c.PubKey != m.peerPubB64 {
 					m.keyMismatchDetected = true
 					m.state = StateKeyMismatchWarning
+					m.recalcLayout()
+					vlogWarn("SECURITY WARNING: peer Ed25519 key does not match pinned contact %q", c.Name)
 					return m, nil
 				}
 				if c.Verified && (c.PubKey == "" || c.PubKey == m.peerPubB64) {
@@ -935,6 +951,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 			m.state = StateChat
+			m.recalcLayout()
 			m.appendSystem("Connected to " + m.peerAddress + ".onion")
 			if m.peerVerified {
 				m.appendSystem(cmdStyle.Render("✓ Session established. Peer identity: VERIFIED"))
@@ -945,7 +962,11 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
 			}
 			m.chatSub = startReader(m.sess)
-			return m, tea.Batch(cmd, waitForChatMsg(m.chatSub), textarea.Blink)
+			cmds := []tea.Cmd{cmd, waitForChatMsg(m.chatSub), textarea.Blink}
+			if isVerboseEnabled() && m.t != nil {
+				cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
+			}
+			return m, tea.Batch(cmds...)
 
 		case fatalErrorMsg:
 			m.state = StateFatalError
@@ -958,17 +979,26 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case StatePrompt:
 		switch msg := msg.(type) {
 		case tea.KeyMsg:
+			if m.showVerboseDrawer && m.handleVerboseScroll(msg) {
+				return m, nil
+			}
 			val := strings.ToLower(msg.String())
 			if val == "y" {
 				m.conn.Write([]byte{0x01})
 				m.state = StateChat
+				m.recalcLayout()
 				m.messages = []string{}
 				m.viewport.SetContent(infoStyle.Render("E2EE session established with " + m.peerDisplayName() + ". Type /add <name> to save this contact."))
+				vlogInfo("incoming connection accepted → session active")
 				if m.sess != nil {
 					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
 				}
 				m.chatSub = startReader(m.sess)
-				return m, tea.Batch(waitForChatMsg(m.chatSub), textarea.Blink)
+				cmds := []tea.Cmd{waitForChatMsg(m.chatSub), textarea.Blink}
+				if isVerboseEnabled() && m.t != nil {
+					cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
+				}
+				return m, tea.Batch(cmds...)
 			} else if val == "n" || msg.Type == tea.KeyEsc {
 				m.conn.Write([]byte{0x00})
 				if m.sess != nil {
@@ -977,6 +1007,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.conn.Close()
 				m.state = StateLoading
+				m.recalcLayout()
+				vlogInfo("incoming connection rejected")
 				m.loadingMsg = "Connection rejected.\nListening at " + m.onion.ID + ".onion\nWaiting for connections..."
 				return m, tea.Batch(m.spinner.Tick, acceptConnectionCmd(m.onion, m.myIdentity))
 			}
@@ -1052,6 +1084,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						return m, textinput.Blink
 					}
 					m.showSASModal = false
+					vlogInfo("SAS identity verified for %s.onion (key pinned=%v)", m.peerAddress, m.peerNick != "")
 					m.appendSystem(cmdStyle.Render("✓ SAS Identity Verified! Session is secure against MitM attacks."))
 					m.viewport.SetContent(strings.Join(m.messages, "\n"))
 					m.viewport.GotoBottom()
@@ -1059,6 +1092,29 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 			return m, nil
+		}
+
+		// ── Diagnostics Drawer Focus & Scroll (Tab toggle) ────────────
+		if keyMsg, ok := msg.(tea.KeyMsg); ok && m.showVerboseDrawer {
+			if keyMsg.Type == tea.KeyTab {
+				m.verboseFocused = !m.verboseFocused
+				if m.verboseFocused {
+					m.textarea.Blur()
+				} else {
+					m.textarea.Focus()
+					return m, textarea.Blink
+				}
+				return m, nil
+			}
+			if m.verboseFocused {
+				if keyMsg.Type == tea.KeyEsc {
+					m.verboseFocused = false
+					m.textarea.Focus()
+					return m, textarea.Blink
+				}
+				m.handleVerboseScroll(keyMsg)
+				return m, nil
+			}
 		}
 
 		var (
@@ -1080,22 +1136,72 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// ── Slash commands ─────────────────────────────────────────────
 				if content == "/help" {
 					helpText := "Available Chat Commands:\n" +
-						"  /help            Show this help message\n" +
-						"  /sas             Display NATO Short Authentication String (SAS)\n" +
-						"  /verify          Display NATO SAS & fingerprint verification instructions\n" +
-						"  /copy            Copy your .onion safely (excluded from Win+V & Cloud Clipboard)\n" +
-						"  /copy peer       Copy peer's .onion safely (excluded from Win+V & Cloud Clipboard)\n" +
-						"  /add <name>      Save current peer to contacts\n" +
-						"  /remove <name>   Remove a contact by nickname\n" +
-						"  /send <path>     Transfer a file to active peer\n" +
-						"  /accept          Accept an incoming file offer\n" +
-						"  /reject          Reject an incoming file offer\n" +
-						"  /panic           Emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)\n" +
-						"  /panic --shred   Emergency wipe AND shred/delete ~/.veil/ (incl. Tor logs/state) on disk"
+						"  /help              Show this help message\n" +
+						"  /sas               Display NATO Short Authentication String (SAS)\n" +
+						"  /verify            Display NATO SAS & fingerprint verification instructions\n" +
+						"  /verbose on | off  Turn live diagnostics drawer on or off (Ctrl+L hides/shows; Tab scrolls)\n" +
+						"  /circuit [all]     Print active Tor circuit hops (use 'all' for every built circuit)\n" +
+						"  /copy              Copy your .onion safely (excluded from Win+V & Cloud Clipboard)\n" +
+						"  /copy peer         Copy peer's .onion safely (excluded from Win+V & Cloud Clipboard)\n" +
+						"  /add <name>        Save current peer to contacts\n" +
+						"  /remove <name>     Remove a contact by nickname\n" +
+						"  /send <path>       Transfer a file to active peer\n" +
+						"  /accept            Accept an incoming file offer\n" +
+						"  /reject            Reject an incoming file offer\n" +
+						"  /panic             Emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)\n" +
+						"  /panic --shred     Emergency wipe AND shred/delete ~/.veil/ (incl. Tor logs/state) on disk"
 					m.appendSystem(helpText)
 					m.viewport.SetContent(strings.Join(m.messages, "\n"))
 					m.viewport.GotoBottom()
 					return m, tea.Batch(tiCmd, vpCmd)
+				}
+
+				if content == "/verbose" || strings.HasPrefix(content, "/verbose ") {
+					arg := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(content, "/verbose")))
+					switch arg {
+					case "on":
+						cmd := m.setVerboseModeUI(true)
+						m.appendSystem(cmdStyle.Render("✓ Verbose diagnostics ON (Ctrl+L hides/shows drawer, Tab focuses drawer, /verbose off disables)."))
+						m.viewport.SetContent(strings.Join(m.messages, "\n"))
+						m.viewport.GotoBottom()
+						return m, tea.Batch(tiCmd, vpCmd, cmd)
+					case "off":
+						cmd := m.setVerboseModeUI(false)
+						m.appendSystem(infoStyle.Render("Verbose diagnostics OFF (/verbose on to re-enable)."))
+						m.viewport.SetContent(strings.Join(m.messages, "\n"))
+						m.viewport.GotoBottom()
+						return m, tea.Batch(tiCmd, vpCmd, cmd)
+					default:
+						m.appendSystem("Usage: /verbose on | off")
+						m.viewport.SetContent(strings.Join(m.messages, "\n"))
+						m.viewport.GotoBottom()
+						return m, tea.Batch(tiCmd, vpCmd)
+					}
+				}
+
+				if content == "/circuit" || strings.HasPrefix(content, "/circuit ") {
+					arg := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(content, "/circuit")))
+					if arg != "" && arg != "all" {
+						m.appendSystem("Usage: /circuit [all]")
+						m.viewport.SetContent(strings.Join(m.messages, "\n"))
+						m.viewport.GotoBottom()
+						return m, tea.Batch(tiCmd, vpCmd)
+					}
+					if m.t == nil || m.t.Control == nil {
+						m.appendSystem(infoStyle.Render("Tor control port is not active in this session."))
+						m.viewport.SetContent(strings.Join(m.messages, "\n"))
+						m.viewport.GotoBottom()
+						return m, tea.Batch(tiCmd, vpCmd)
+					}
+					showAll := arg == "all"
+					if showAll {
+						m.appendSystem(infoStyle.Render("Querying Tor control port for all built circuits..."))
+					} else {
+						m.appendSystem(infoStyle.Render("Querying Tor control port for active session circuits..."))
+					}
+					m.viewport.SetContent(strings.Join(m.messages, "\n"))
+					m.viewport.GotoBottom()
+					return m, tea.Batch(tiCmd, vpCmd, fetchCircuitReportCmd(m.t, showAll))
 				}
 
 				if content == "/copy" {
@@ -1106,6 +1212,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.appendSystem(errorStyle.Render("Clipboard copy failed: " + err.Error()))
 					} else {
 						m.appendSystem(cmdStyle.Render("✓ Copied your .onion address safely (Win+V & Cloud Clipboard excluded)."))
+						vlogInfo("copied own .onion address safely to clipboard (Win+V & Cloud Clipboard excluded)")
 					}
 					m.viewport.SetContent(strings.Join(m.messages, "\n"))
 					m.viewport.GotoBottom()
@@ -1119,6 +1226,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.appendSystem(errorStyle.Render("Clipboard copy failed: " + err.Error()))
 					} else {
 						m.appendSystem(cmdStyle.Render("✓ Copied peer .onion address safely (Win+V & Cloud Clipboard excluded)."))
+						vlogInfo("copied peer .onion address safely to clipboard (Win+V & Cloud Clipboard excluded)")
 					}
 					m.viewport.SetContent(strings.Join(m.messages, "\n"))
 					m.viewport.GotoBottom()
@@ -1266,6 +1374,21 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.viewport.GotoBottom()
 			}
 
+		case circuitSnapshotMsg:
+			if len(msg.lines) == 0 {
+				m.appendSystem(infoStyle.Render("No Tor circuit details available."))
+			} else {
+				var b strings.Builder
+				b.WriteString("Tor Circuit Snapshot:")
+				for _, l := range msg.lines {
+					b.WriteString("\n  " + l)
+				}
+				m.appendSystem(verboseCircuitStyle.Render(b.String()))
+			}
+			m.viewport.SetContent(strings.Join(m.messages, "\n"))
+			m.viewport.GotoBottom()
+			return m, tea.Batch(tiCmd, vpCmd)
+
 		case fileProgressMsg:
 			if m.activeTransfer != nil && m.activeTransfer.IsSending {
 				if msg.err != nil {
@@ -1278,6 +1401,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.messages[m.activeTransfer.ProgressMsgIdx] = pLine
 					}
 					if msg.done {
+						vlogInfo("file upload complete: %q (%s, fixed 32 KiB AEAD chunks)", m.activeTransfer.FileName, formatSize(msg.total))
 						m.messages[m.activeTransfer.ProgressMsgIdx] = cmdStyle.Render(fmt.Sprintf("✓ File transfer complete: \"%s\" sent successfully.", m.activeTransfer.FileName))
 						m.activeTransfer = nil
 					} else {
@@ -1369,6 +1493,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						if m.activeTransfer.Transferred >= m.activeTransfer.TotalSize {
 							destPath := m.activeTransfer.OutputFile.Name()
 							m.activeTransfer.OutputFile.Close()
+							vlogInfo("file download complete: %q (%s, fixed 32 KiB AEAD chunks)", m.activeTransfer.FileName, formatSize(m.activeTransfer.TotalSize))
 							m.messages[m.activeTransfer.ProgressMsgIdx] = cmdStyle.Render(fmt.Sprintf("✓ File received: \"%s\" saved to %s", m.activeTransfer.FileName, destPath))
 							m.activeTransfer = nil
 						}
@@ -1391,6 +1516,9 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// ── KEY MISMATCH WARNING ──────────────────────────────────────────────────
 	case StateKeyMismatchWarning:
 		if msg, ok := msg.(tea.KeyMsg); ok {
+			if m.showVerboseDrawer && m.handleVerboseScroll(msg) {
+				return m, nil
+			}
 			switch msg.String() {
 			case "n", "N", "esc":
 				if m.sess != nil {
@@ -1405,6 +1533,9 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.conn = nil
 				}
 				m.state = StateMainMenu
+				m.verboseFocused = false
+				m.recalcLayout()
+				vlogWarn("aborted session after key mismatch warning")
 				return m, nil
 			case "y", "Y", "enter":
 				if m.isServer && m.conn != nil {
@@ -1419,26 +1550,39 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.peerVerified = false
 				m.state = StateChat
+				m.recalcLayout()
+				vlogWarn("user proceeded UNVERIFIED after key mismatch warning")
 				m.appendSystem(errorStyle.Render("⚠ CONTINUED UNVERIFIED AFTER KEY MISMATCH WARNING!"))
 				m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
 				if m.sess != nil {
 					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
 				}
 				m.chatSub = startReader(m.sess)
-				return m, tea.Batch(waitForChatMsg(m.chatSub), textarea.Blink)
+				cmds := []tea.Cmd{waitForChatMsg(m.chatSub), textarea.Blink}
+				if isVerboseEnabled() && m.t != nil {
+					cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
+				}
+				return m, tea.Batch(cmds...)
 			}
 		}
 		return m, nil
 
 	// ── FATAL ERROR ─────────────────────────────────────────────────────────────
 	case StateFatalError:
-		if msg, ok := msg.(tea.KeyMsg); ok && msg.Type == tea.KeyEsc {
-			if m.t != nil {
-				m.t.Close()
-				m.t = nil
+		if msg, ok := msg.(tea.KeyMsg); ok {
+			if m.showVerboseDrawer && m.handleVerboseScroll(msg) {
+				return m, nil
 			}
-			m.state = StateMainMenu
-			return m, nil
+			if msg.Type == tea.KeyEsc {
+				if m.t != nil {
+					m.t.Close()
+					m.t = nil
+				}
+				m.state = StateMainMenu
+				m.verboseFocused = false
+				m.recalcLayout()
+				return m, nil
+			}
 		}
 	}
 
@@ -1458,6 +1602,278 @@ func (m *uiModel) ownOnionAddress() string {
 		return torutil.OnionServiceIDFromV3PublicKey(torutil_ed25519.PublicKey(pub)) + ".onion"
 	}
 	return ""
+}
+
+// supportsVerboseDrawer reports whether the current screen displays the Split Diagnostics Drawer.
+// Pre-session setup screens (Splash, Passphrase, Main Menu, Contacts) stay uncluttered.
+func (m uiModel) supportsVerboseDrawer() bool {
+	switch m.state {
+	case StateLoading, StatePrompt, StateKeyMismatchWarning, StateChat, StateFatalError:
+		return true
+	default:
+		return false
+	}
+}
+
+// verboseDrawerOuterHeight returns the total terminal rows reserved for the bottom drawer
+// (including rounded border and header line), ~30% of window height clamped to [5, 12].
+func (m uiModel) verboseDrawerOuterHeight() int {
+	if !m.showVerboseDrawer || !m.supportsVerboseDrawer() {
+		return 0
+	}
+	h := m.windowHeight
+	if h <= 0 {
+		h = 24
+	}
+	outer := h * 30 / 100
+	if outer < 5 {
+		outer = 5
+	}
+	if outer > 12 {
+		outer = 12
+	}
+	if h-outer < 8 {
+		outer = h - 8
+		if outer < 4 {
+			outer = 4
+		}
+	}
+	return outer
+}
+
+// recalcLayout sizes all TUI viewports and inputs for the current window dimensions and drawer state.
+func (m *uiModel) recalcLayout() {
+	w := m.windowWidth
+	h := m.windowHeight
+	if w <= 0 {
+		w = 80
+	}
+	if h <= 0 {
+		h = 24
+	}
+
+	m.list.SetSize(w, h)
+	m.textinput.Width = max(10, w-4)
+
+	drawerOuterH := m.verboseDrawerOuterHeight()
+	headerHeight := 1
+	footerHeight := m.textarea.Height() + 1
+	chatH := h - (headerHeight + footerHeight + drawerOuterH)
+	if chatH < 3 {
+		chatH = 3
+	}
+	m.viewport.Width = w
+	m.viewport.Height = chatH
+	m.textarea.SetWidth(w)
+
+	if drawerOuterH > 0 {
+		vpW := w - 4
+		if vpW < 20 {
+			vpW = 20
+		}
+		vpH := drawerOuterH - 3 // 2 border lines + 1 drawer header line
+		if vpH < 1 {
+			vpH = 1
+		}
+		m.verboseViewport.Width = vpW
+		m.verboseViewport.Height = vpH
+	}
+
+	contactsH := h/2 - 4
+	if contactsH < 3 {
+		contactsH = 3
+	}
+	m.contactsList.SetSize(max(10, w-4), contactsH)
+}
+
+// formatVerboseEntries renders structured diagnostic entries with per-level color styling
+// and inserts 1 blank separator line whenever the log category changes for readability.
+func formatVerboseEntries(entries []verboseEntry, wrapW int) string {
+	if len(entries) == 0 {
+		return infoStyle.Render("No diagnostic events yet. Waiting for Tor / session activity...")
+	}
+	if wrapW < 20 {
+		wrapW = 76
+	}
+	rendered := make([]string, 0, len(entries)+8)
+	for i, e := range entries {
+		if i > 0 && e.level != entries[i-1].level {
+			rendered = append(rendered, "")
+		}
+		rendered = append(rendered, e.level.Style().Copy().Width(wrapW).Render(e.Plain()))
+	}
+	return strings.Join(rendered, "\n")
+}
+
+// syncVerboseViewport pulls the latest RAM ring buffer and cover counters into verboseViewport.
+func (m *uiModel) syncVerboseViewport() {
+	entries, dTx, dRx := vHub.Snapshot()
+	m.verboseDummyTx = dTx
+	m.verboseDummyRx = dRx
+	m.verboseViewport.SetContent(formatVerboseEntries(entries, m.verboseViewport.Width))
+	if m.verboseAutoTail {
+		m.verboseViewport.GotoBottom()
+	}
+}
+
+// toggleVerboseDrawerVisibility strictly hides or re-opens the diagnostics drawer container
+// when verbose mode is already active (launched with -v or enabled via /verbose).
+// It never activates or disables verbose capture itself.
+func (m *uiModel) toggleVerboseDrawerVisibility() tea.Cmd {
+	if !isVerboseEnabled() {
+		return nil
+	}
+	m.showVerboseDrawer = !m.showVerboseDrawer
+	if !m.showVerboseDrawer {
+		m.verboseFocused = false
+		m.recalcLayout()
+		if m.state == StateChat && !m.showSASModal {
+			m.textarea.Focus()
+			return textarea.Blink
+		}
+		return nil
+	}
+
+	m.verboseAutoTail = true
+	m.recalcLayout()
+	m.syncVerboseViewport()
+	return nil
+}
+
+// setVerboseModeUI explicitly turns live verbose capture ON (/verbose on) or OFF (/verbose off).
+// Turning ON always opens the drawer (never closes it) and refreshes Tor circuit hops asynchronously.
+func (m *uiModel) setVerboseModeUI(enable bool) tea.Cmd {
+	wasEnabled := isVerboseEnabled()
+	setVerboseEnabled(enable)
+	m.showVerboseDrawer = enable
+
+	if !enable {
+		m.verboseFocused = false
+		m.recalcLayout()
+		if m.state == StateChat && !m.showSASModal {
+			m.textarea.Focus()
+			return textarea.Blink
+		}
+		return nil
+	}
+
+	m.verboseAutoTail = true
+	m.recalcLayout()
+	if !wasEnabled {
+		vlogInfo("verbose mode enabled via /verbose on (RAM-only, Ctrl+L hides/shows drawer)")
+	}
+	m.syncVerboseViewport()
+	if m.t != nil {
+		return fetchTorCircuitCmd(m.t, true)
+	}
+	return nil
+}
+
+// handleVerboseScroll processes navigation keys for the diagnostics drawer viewport.
+// Returns true if the key was consumed.
+func (m *uiModel) handleVerboseScroll(msg tea.KeyMsg) bool {
+	switch msg.Type {
+	case tea.KeyUp:
+		m.verboseViewport.LineUp(1)
+		m.verboseAutoTail = m.verboseViewport.AtBottom()
+		return true
+	case tea.KeyDown:
+		m.verboseViewport.LineDown(1)
+		m.verboseAutoTail = m.verboseViewport.AtBottom()
+		return true
+	case tea.KeyPgUp:
+		m.verboseViewport.HalfViewUp()
+		m.verboseAutoTail = m.verboseViewport.AtBottom()
+		return true
+	case tea.KeyPgDown:
+		m.verboseViewport.HalfViewDown()
+		m.verboseAutoTail = m.verboseViewport.AtBottom()
+		return true
+	case tea.KeyHome:
+		m.verboseViewport.GotoTop()
+		m.verboseAutoTail = m.verboseViewport.AtBottom()
+		return true
+	case tea.KeyEnd:
+		m.verboseViewport.GotoBottom()
+		m.verboseAutoTail = true
+		return true
+	default:
+		switch msg.String() {
+		case "k":
+			if m.verboseFocused {
+				m.verboseViewport.LineUp(1)
+				m.verboseAutoTail = m.verboseViewport.AtBottom()
+				return true
+			}
+		case "j":
+			if m.verboseFocused {
+				m.verboseViewport.LineDown(1)
+				m.verboseAutoTail = m.verboseViewport.AtBottom()
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// renderVerboseDrawer renders the bottom Lipgloss Split Diagnostics Drawer.
+func (m uiModel) renderVerboseDrawer() string {
+	outerH := m.verboseDrawerOuterHeight()
+	if outerH <= 0 {
+		return ""
+	}
+	w := m.windowWidth
+	if w <= 0 {
+		w = 80
+	}
+	innerW := max(20, w-4)
+
+	coverBadge := fmt.Sprintf("cover TX:%d RX:%d", m.verboseDummyTx, m.verboseDummyRx)
+	var controls string
+	if m.state == StateChat {
+		if m.verboseFocused {
+			controls = "[↑↓/PgUp/PgDn] [Tab/Esc] chat [Ctrl+L] hide"
+		} else {
+			controls = "[Tab] focus [Ctrl+L] hide"
+		}
+	} else {
+		controls = "[↑↓/PgUp/PgDn] [Ctrl+L] hide"
+	}
+	tailNote := ""
+	if !m.verboseAutoTail {
+		tailNote = " " + promptStyle.Render("[PAUSED — End]")
+	}
+
+	header := drawerTitleStyle.Render("DIAGNOSTICS (-v)") +
+		tailNote +
+		infoStyle.Render("  │  "+coverBadge+"  │  "+controls)
+	header = lipgloss.NewStyle().MaxWidth(innerW).Render(header)
+
+	body := header + "\n" + m.verboseViewport.View()
+	borderStyle := dimStyle
+	if m.verboseFocused {
+		borderStyle = focusedStyle
+	}
+	return borderStyle.Copy().
+		Width(max(20, w-2)).
+		Height(max(2, outerH-2)).
+		Padding(0, 1).
+		Render(body)
+}
+
+// withVerboseDrawer anchors the Split Diagnostics Drawer at the bottom of non-chat session screens.
+func (m uiModel) withVerboseDrawer(primary string) string {
+	outerH := m.verboseDrawerOuterHeight()
+	if outerH <= 0 {
+		return primary
+	}
+	h := m.windowHeight
+	if h <= 0 {
+		h = 24
+	}
+	topH := max(4, h-outerH)
+	top := lipgloss.NewStyle().Height(topH).MaxHeight(topH).Render(primary)
+	return lipgloss.JoinVertical(lipgloss.Left, top, m.renderVerboseDrawer())
 }
 
 // peerDisplayName returns the peer's nickname if known, otherwise their address.
@@ -1601,17 +2017,21 @@ func (m uiModel) View() string {
 				view += "  " + m.copyStatusMsg + "\n"
 			}
 		}
-		return view
+		if isVerboseEnabled() && !m.showVerboseDrawer {
+			view += "\n  " + infoStyle.Render("[Ctrl+L] Show diagnostics drawer") + "\n"
+		}
+		return m.withVerboseDrawer(view)
 
 	case StatePrompt:
 		peerLabel := m.peerAddress + ".onion"
 		if m.peerNick != "" {
 			peerLabel = m.peerNick + " (" + m.peerAddress + ".onion)"
 		}
-		return fmt.Sprintf(
+		promptView := fmt.Sprintf(
 			"\n  %s\n\n  Accept? [y/n]",
 			promptStyle.Render("INCOMING CONNECTION FROM: "+peerLabel),
 		)
+		return m.withVerboseDrawer(promptView)
 
 	case StateChat:
 		peerLabel := m.peerAddress + ".onion"
@@ -1624,6 +2044,9 @@ func (m uiModel) View() string {
 		}
 		header := titleStyle.Render("Veil  |  " + peerLabel)
 		chatView := fmt.Sprintf("%s\n%s\n\n%s", header, m.viewport.View(), m.textarea.View())
+		if m.showVerboseDrawer {
+			chatView += "\n" + m.renderVerboseDrawer()
+		}
 
 		if m.showSASModal {
 			var modalContent string
@@ -1692,7 +2115,16 @@ func (m uiModel) View() string {
 			promptStyle.Render(m.sasCode),
 			cmdStyle.Render(m.hexFingerprint),
 		)
-		return "\n" + warningText
+		return m.withVerboseDrawer("\n" + warningText)
+
+	case StateFatalError:
+		errView := fmt.Sprintf(
+			"\n  %s\n\n  %s\n\n  %s",
+			errorStyle.Render("VEIL ERROR"),
+			m.fatalError,
+			infoStyle.Render("[Esc] Return to Main Menu"),
+		)
+		return m.withVerboseDrawer(errView)
 	}
 	return ""
 }
@@ -1701,14 +2133,240 @@ func (m uiModel) View() string {
 // BACKGROUND COMMANDS
 // -------------------------------------------------------------------------------------
 
+type parsedTorCircuit struct {
+	id        string
+	purpose   string
+	sig       string
+	formatted string
+}
+
+// formatCompactHop formats a single Tor relay spec ("$FP~Nick" or "$FP=Nick" or "$FP")
+// into a compact readable label like "MyGuard (11112222)".
+func formatCompactHop(raw string) string {
+	s := strings.TrimPrefix(strings.TrimSpace(raw), "$")
+	fp, nick := s, ""
+	if idx := strings.IndexAny(s, "~="); idx >= 0 {
+		fp = s[:idx]
+		nick = s[idx+1:]
+	}
+	if len(fp) > 8 {
+		fp = fp[:8]
+	}
+	if nick != "" && fp != "" {
+		return fmt.Sprintf("%s (%s)", nick, fp)
+	}
+	if nick != "" {
+		return nick
+	}
+	return fp
+}
+
+// parseTorCircuitStatus parses Tor control protocol circuit-status text into compact 1-line
+// entries. By default (showAll == false), it filters to session-relevant circuits
+// (HS_SERVICE_REND / HS_CLIENT_REND, falling back to HS_SERVICE_INTRO or 1 GENERAL circuit
+// during early bootstrap) and summarizes all background Tor housekeeping circuits in 1 line.
+// When dedup is true, already-logged session circuits (tracked by vHub) are skipped.
+func parseTorCircuitStatus(raw string, dedup bool, showAll bool) []string {
+	var built []parsedTorCircuit
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || !strings.Contains(line, "BUILT") {
+			continue
+		}
+		parts := strings.Fields(line)
+		if len(parts) < 3 || parts[1] != "BUILT" {
+			continue
+		}
+		purpose := "OTHER"
+		for _, field := range parts[3:] {
+			if strings.HasPrefix(field, "PURPOSE=") {
+				purpose = strings.TrimPrefix(field, "PURPOSE=")
+				break
+			}
+		}
+		rawHops := strings.Split(parts[2], ",")
+		compactHops := make([]string, len(rawHops))
+		for i, h := range rawHops {
+			compactHops[i] = formatCompactHop(h)
+		}
+		formatted := fmt.Sprintf("#%s [%s]  %s", parts[0], purpose, strings.Join(compactHops, " → "))
+		built = append(built, parsedTorCircuit{
+			id:        parts[0],
+			purpose:   purpose,
+			sig:       parts[0] + "|" + purpose + "|" + parts[2],
+			formatted: formatted,
+		})
+	}
+
+	if len(built) == 0 {
+		return []string{"no BUILT Tor circuits yet — run /circuit once connected"}
+	}
+
+	if showAll {
+		out := make([]string, 0, len(built)+1)
+		for _, c := range built {
+			out = append(out, c.formatted)
+		}
+		out = append(out, "(peer's circuit is not visible to you — by design)")
+		return out
+	}
+
+	// Prioritize circuits relevant to Veil's onion session:
+	// Tier 1: active peer rendezvous (HS_SERVICE_REND, HS_CLIENT_REND)
+	// Tier 2: onion service introduction points (HS_SERVICE_INTRO, max 3)
+	// Tier 3: single primary GENERAL circuit during initial Tor bootstrap
+	var tier1, tier2, tier3 []parsedTorCircuit
+	for _, c := range built {
+		switch c.purpose {
+		case "HS_SERVICE_REND", "HS_CLIENT_REND":
+			tier1 = append(tier1, c)
+		case "HS_SERVICE_INTRO":
+			if len(tier2) < 3 {
+				tier2 = append(tier2, c)
+			}
+		case "GENERAL":
+			if len(tier3) < 1 {
+				tier3 = append(tier3, c)
+			}
+		}
+	}
+
+	var selected []parsedTorCircuit
+	switch {
+	case len(tier1) > 0:
+		selected = tier1
+	case len(tier2) > 0:
+		selected = tier2
+	case len(tier3) > 0:
+		selected = tier3
+	default:
+		selected = built[:1]
+	}
+
+	selectedIDs := make(map[string]bool, len(selected))
+	for _, c := range selected {
+		selectedIDs[c.sig] = true
+	}
+
+	var out []string
+	emitted := 0
+	for _, c := range selected {
+		if dedup && !vHub.MarkCircuitSeen(c.sig) {
+			continue
+		}
+		emitted++
+		out = append(out, c.formatted)
+	}
+	if emitted == 0 {
+		return nil
+	}
+
+	bgCounts := make(map[string]int)
+	bgTotal := 0
+	for _, c := range built {
+		if selectedIDs[c.sig] {
+			continue
+		}
+		bgCounts[c.purpose]++
+		bgTotal++
+	}
+	if bgTotal > 0 {
+		keys := make([]string, 0, len(bgCounts))
+		for k := range bgCounts {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		parts := make([]string, len(keys))
+		for i, k := range keys {
+			parts[i] = fmt.Sprintf("%s: %d", k, bgCounts[k])
+		}
+		out = append(out, fmt.Sprintf("+ %d background Tor circuits (%s) — /circuit all for full list", bgTotal, strings.Join(parts, ", ")))
+	}
+	out = append(out, "(peer's circuit is not visible to you — by design)")
+	return out
+}
+
+// queryTorCircuitLines queries the local Tor control port for apparent IP and BUILT circuit hops.
+// Tor's anonymity hides your path from outside observers, never from your own Tor client.
+func queryTorCircuitLines(t *tor.Tor, dedup bool, showAll bool) (circuitLines []string, errLine string) {
+	if t == nil || t.Control == nil {
+		return nil, "Tor control port is not connected yet."
+	}
+	// Apparent IP as seen by Tor (often unavailable behind local NAT, so only include if non-empty).
+	if !dedup {
+		if vals, err := t.Control.GetInfo("address"); err == nil && len(vals) > 0 && strings.TrimSpace(vals[0].Val) != "" {
+			circuitLines = append(circuitLines, fmt.Sprintf("apparent IP (as seen by Tor network): %s", strings.TrimSpace(vals[0].Val)))
+		}
+	}
+
+	// Circuit status: relay fingerprints for your built circuits.
+	// Note: The Guard relay will appear identical across many sessions by Tor design
+	// (sticky Guard defends against Guard-discovery attacks — NOT a bug).
+	vals, err := t.Control.GetInfo("circuit-status")
+	if err != nil {
+		return circuitLines, fmt.Sprintf("Tor circuit-status unavailable: %v", err)
+	}
+	if len(vals) == 0 {
+		return append(circuitLines, "no BUILT Tor circuits yet — run /circuit once connected"), ""
+	}
+	circuitLines = append(circuitLines, parseTorCircuitStatus(vals[0].Val, dedup, showAll)...)
+	return circuitLines, ""
+}
+
+// logTorCircuitInfo logs the current Tor circuit snapshot into verboseHub as [CIRCUIT] entries.
+// When forceAll is false, already-logged session circuits are deduplicated to keep the drawer tidy.
+func logTorCircuitInfo(t *tor.Tor, forceAll bool) {
+	if !isVerboseEnabled() || t == nil || t.Control == nil {
+		return
+	}
+	lines, errLine := queryTorCircuitLines(t, !forceAll, false)
+	if errLine != "" {
+		vlogWarn("%s", errLine)
+	}
+	for _, line := range lines {
+		vlogCircuit("%s", line)
+	}
+}
+
+// fetchTorCircuitCmd runs logTorCircuitInfo asynchronously when verbose is active.
+func fetchTorCircuitCmd(t *tor.Tor, forceAll bool) tea.Cmd {
+	return func() tea.Msg {
+		logTorCircuitInfo(t, forceAll)
+		return verboseUpdateMsg{}
+	}
+}
+
+// fetchCircuitReportCmd runs a read-only Tor circuit query for /circuit [all] without changing verbose state.
+func fetchCircuitReportCmd(t *tor.Tor, showAll bool) tea.Cmd {
+	return func() tea.Msg {
+		lines, errLine := queryTorCircuitLines(t, false, showAll)
+		if errLine != "" {
+			lines = append(lines, errLine)
+			if isVerboseEnabled() {
+				vlogWarn("%s", errLine)
+			}
+		}
+		// Only mirror compact /circuit snapshots into the drawer so /circuit all never floods it.
+		if isVerboseEnabled() && !showAll {
+			for _, l := range lines {
+				if l == errLine {
+					continue
+				}
+				vlogCircuit("%s", l)
+			}
+		}
+		return circuitSnapshotMsg{lines: lines}
+	}
+}
+
 func startTorCmd(isServer bool) tea.Cmd {
 	return func() tea.Msg {
-		vlog("starting embedded Tor daemon (isServer=%v)", isServer)
+		vlogDebug("starting embedded Tor daemon (isServer=%v)", isServer)
 		extractedExe, err := extractTor(isServer)
 		if err != nil {
 			return fatalErrorMsg{err: err, context: "Embedded Tor integrity check failed"}
 		}
-		vlog("extracted tor.exe SHA-256 verified against embedded binary")
+		vlogDebug("extracted tor.exe SHA-256 verified against embedded binary")
 		torConf := &tor.StartConf{
 			DataDir: torDataDir(isServer),
 			ExePath: extractedExe,
@@ -1722,52 +2380,8 @@ func startTorCmd(isServer bool) tea.Cmd {
 		if err != nil {
 			return fatalErrorMsg{err: err, context: "Failed to start Tor daemon"}
 		}
-		vlog("Tor daemon ready")
-
-		// Query the Tor control port for your apparent exit IP and circuit info.
-		// This is always available to your own client — Tor's anonymity hides your
-		// path from outside observers, not from yourself.
-		if verboseMode && t.Control != nil {
-			// Your apparent IP as seen by the Tor network entry guard
-			if vals, err := t.Control.GetInfo("address"); err == nil && len(vals) > 0 {
-				vlog("apparent IP (as seen by Tor network): %s", vals[0].Val)
-			}
-
-			// Circuit status: relay fingerprints for your built circuits.
-			// Note: The Guard relay IP will appear identical across many sessions.
-			// This is intentional — Tor uses a sticky Guard to resist Guard-discovery
-			// attacks. It is NOT a bug.
-			if vals, err := t.Control.GetInfo("circuit-status"); err == nil && len(vals) > 0 {
-				vlog("Tor circuit status:")
-				lines := strings.Split(vals[0].Val, "\n")
-				for _, line := range lines {
-					line = strings.TrimSpace(line)
-					if line == "" {
-						continue
-					}
-					// Each BUILT circuit line looks like:
-					// <id> BUILT $FP1~name1,$FP2~name2,$FP3~name3 ...
-					// We print it compactly; only show BUILT circuits.
-					if strings.Contains(line, "BUILT") {
-						parts := strings.Fields(line)
-						if len(parts) >= 3 {
-							hops := strings.Split(parts[2], ",")
-							hopLabels := []string{"Guard (entry)", "Middle      ", "Exit/rend   "}
-							for i, hop := range hops {
-								label := "Hop          "
-								if i < len(hopLabels) {
-									label = hopLabels[i]
-								}
-								// hop is like $FINGERPRINT~nickname; strip leading '$'
-								hop = strings.TrimPrefix(hop, "$")
-								vlog("  %s: %s", label, hop)
-							}
-						}
-					}
-				}
-				vlog("  (peer's circuit is not visible to you — by design)")
-			}
-		}
+		vlogInfo("Tor daemon ready")
+		logTorCircuitInfo(t, false)
 
 		return torStartedMsg{tor: t}
 	}
@@ -1775,7 +2389,7 @@ func startTorCmd(isServer bool) tea.Cmd {
 
 func createOnionCmd(t *tor.Tor, privateKey ed25519.PrivateKey) tea.Cmd {
 	return func() tea.Msg {
-		vlog("requesting Tor v3 Onion Service creation (Ed25519 key)")
+		vlogDebug("requesting Tor v3 Onion Service creation (Ed25519 key)")
 		listenCtx, listenCancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer listenCancel()
 		onion, err := t.Listen(listenCtx, &tor.ListenConf{
@@ -1786,8 +2400,8 @@ func createOnionCmd(t *tor.Tor, privateKey ed25519.PrivateKey) tea.Cmd {
 		if err != nil {
 			return fatalErrorMsg{err: err, context: "Failed to create Onion Service"}
 		}
-		vlog("onion service live: %s.onion", onion.ID)
-		vlog("waiting for incoming connection on port 7777")
+		vlogInfo("onion service live: %s.onion", onion.ID)
+		vlogInfo("waiting for incoming connection on port 7777")
 		return onionCreatedMsg{onion: onion}
 	}
 }
@@ -1843,7 +2457,7 @@ func dialPeerCmd(t *tor.Tor, targetAddress string, privateKey ed25519.PrivateKey
 			conn.Close()
 			return fatalErrorMsg{err: fmt.Errorf("connection rejected by peer"), context: "Peer rejected connection"}
 		}
-		vlog("peer accepted → session active")
+		vlogInfo("peer accepted → session active")
 		return connectedMsg{conn: conn, sess: sess, peerAddress: peerAddress, sasCode: sasCode, hexFingerprint: hexFingerprint, peerPubB64: peerPubB64}
 	}
 }
@@ -2077,12 +2691,14 @@ func main() {
 		fmt.Println("  --canary-verify        Verify veil.exe & embedded tor.exe against canary.sha256")
 		fmt.Println("  --canary-update        Update ~/.veil/canary.sha256 pin after upgrading Veil")
 		fmt.Println("  --quiet                Suppress ASCII splash screen on launch")
-		fmt.Println("  -v                     Enable verbose diagnostic mode (crypto steps, Tor circuit)")
+		fmt.Println("  -v                     Open split diagnostics drawer on launch (RAM-only; Ctrl+L hides/shows)")
 		fmt.Println("  --help, -h             Show this help menu")
 		fmt.Println()
 		fmt.Println(infoStyle.Render("IN-CHAT COMMANDS:"))
 		fmt.Println("  /help                  Show in-session help menu")
 		fmt.Println("  /sas, /verify          Display NATO SAS verification code & fingerprint")
+		fmt.Println("  /verbose on | off      Turn live diagnostics drawer on or off (Ctrl+L hides/shows; Tab scrolls)")
+		fmt.Println("  /circuit [all]         Print active Tor circuit hops (use 'all' for every built circuit)")
 		fmt.Println("  /copy                  Copy your .onion safely (excluded from Win+V & Cloud Clipboard)")
 		fmt.Println("  /copy peer             Copy peer's .onion safely (excluded from Win+V & Cloud Clipboard)")
 		fmt.Println("  /add <name>            Save current peer to contacts")
@@ -2138,16 +2754,20 @@ func main() {
 		}
 	}
 
-	// Apply verbose mode before anything else runs so all subsequent vlog() calls are live.
+	// Apply verbose mode before anything else runs so all subsequent vlog* calls are captured in RAM.
 	if *verboseFlag {
-		verboseMode = true
-		vlog("verbose mode enabled — output to stderr only, nothing touches disk")
+		setVerboseEnabled(true)
+		vlogInfo("verbose mode enabled — RAM-only split diagnostics drawer (Ctrl+L hides/shows, Tab scrolls)")
 	}
 
 	// Contacts are loaded after vault.key is unlocked (empty in --burner-mode).
 	m := initialModel(map[string]Contact{}, *burnerMode)
 	m.autoAccept = *autoAccept
 	m.quietMode = *quietFlag
+	m.showVerboseDrawer = *verboseFlag
+	if m.showVerboseDrawer {
+		m.syncVerboseViewport()
+	}
 
 	// Determine destination state
 	var destState appState = StateMainMenu
@@ -2211,7 +2831,14 @@ func main() {
 		m.state = destState
 	}
 
+	m.recalcLayout()
+	if m.showVerboseDrawer {
+		m.syncVerboseViewport()
+	}
+
 	p := tea.NewProgram(m, tea.WithAltScreen())
+	attachVerboseProgram(p)
+	defer detachVerboseProgram()
 	if _, err := p.Run(); err != nil {
 		fmt.Printf("Error: %v\n", err)
 		os.Exit(1)

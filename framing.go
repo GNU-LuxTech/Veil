@@ -125,9 +125,23 @@ func (sc *sessionConn) SendFrame(msgType byte, payload []byte) error {
 	copy(packet[2+len(nonce):], ct)
 
 	sc.writeMu.Lock()
-	defer sc.writeMu.Unlock()
-	if _, err := sc.conn.Write(packet); err != nil {
-		return err
+	_, writeErr := sc.conn.Write(packet)
+	sc.writeMu.Unlock()
+	if writeErr != nil {
+		return writeErr
+	}
+
+	if msgType == MsgTypeDummy {
+		vHub.IncDummyTx()
+	} else if isVerboseEnabled() {
+		switch msgType {
+		case MsgTypeChat:
+			vlog("TX chat: %dB payload → padded %dB → %dB wire (XChaCha20-Poly1305)", len(payload), len(pt), len(packet))
+		case MsgTypeFileOffer:
+			vlog("TX file offer: %dB payload → padded %dB → %dB wire", len(payload), len(pt), len(packet))
+		case MsgTypeFileResponse:
+			vlog("TX file response: %dB payload → padded %dB → %dB wire", len(payload), len(pt), len(packet))
+		}
 	}
 	return nil
 }
@@ -141,6 +155,9 @@ func (sc *sessionConn) ReadFrame() (byte, []byte, error) {
 	}
 	frameLen := int(binary.BigEndian.Uint16(lenBuf))
 	if frameLen == 0 {
+		if isVerboseEnabled() {
+			vlogWarn("RX frame rejected: zero-length frame header")
+		}
 		return 0, nil, ErrFrameTampered
 	}
 
@@ -150,16 +167,42 @@ func (sc *sessionConn) ReadFrame() (byte, []byte, error) {
 	}
 	ns := sc.recvAEAD.NonceSize()
 	if len(frame) < ns+sc.recvAEAD.Overhead() {
+		if isVerboseEnabled() {
+			vlogWarn("RX frame rejected: truncated frame (%dB wire)", 2+frameLen)
+		}
 		return 0, nil, ErrFrameTampered
 	}
 
 	pt, err := sc.recvAEAD.Open(nil, frame[:ns], frame[ns:], nil)
 	if err != nil {
+		if isVerboseEnabled() {
+			vlogWarn("RX frame rejected: Poly1305 MAC verification failed (%dB wire)", 2+frameLen)
+		}
 		return 0, nil, ErrFrameTampered
 	}
 	defer wipeBytes(pt)
 
-	return unpadPlaintext(pt)
+	msgType, payload, err := unpadPlaintext(pt)
+	if err != nil {
+		if isVerboseEnabled() {
+			vlogWarn("RX frame rejected: invalid padding header (%dB wire)", 2+frameLen)
+		}
+		return 0, nil, err
+	}
+
+	if msgType == MsgTypeDummy {
+		vHub.IncDummyRx()
+	} else if isVerboseEnabled() {
+		switch msgType {
+		case MsgTypeChat:
+			vlog("RX chat: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
+		case MsgTypeFileOffer:
+			vlog("RX file offer: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
+		case MsgTypeFileResponse:
+			vlog("RX file response: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
+		}
+	}
+	return msgType, payload, nil
 }
 
 // randomDuration returns a cryptographically uniform duration in [minD, maxD].
