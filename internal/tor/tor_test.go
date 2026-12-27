@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/GNU-LuxTech/Veil/internal/diag"
+	"github.com/cretz/bine/control"
 )
 
 func TestVerifyExtractedTor(t *testing.T) {
@@ -100,5 +101,50 @@ func TestParseCircuitStatusFilteringDedupAndAll(t *testing.T) {
 	empty := ParseCircuitStatus("9 EXTENDED $AAAA~guard PURPOSE=GENERAL\n", false, false)
 	if len(empty) != 1 || !strings.Contains(empty[0], "no BUILT Tor circuits yet") {
 		t.Fatalf("expected explicit empty-circuit status, got %v", empty)
+	}
+}
+
+type mockControlGetter struct {
+	requestedKeys []string
+	values        map[string]string
+}
+
+func (m *mockControlGetter) GetInfo(keys ...string) ([]*control.KeyVal, error) {
+	m.requestedKeys = append(m.requestedKeys, keys...)
+	out := make([]*control.KeyVal, 0, len(keys))
+	for _, k := range keys {
+		if v, ok := m.values[k]; ok {
+			out = append(out, &control.KeyVal{Key: k, Val: v})
+		}
+	}
+	return out, nil
+}
+
+func TestQueryCircuitLinesOmitsApparentIP(t *testing.T) {
+	mock := &mockControlGetter{
+		values: map[string]string{
+			"address": "203.0.113.42",
+			"circuit-status": "15 BUILT $1111222233334444~MyGuard,$2222333344445555~MidRelay,$3333444455556666~RendPoint PURPOSE=HS_SERVICE_REND\n",
+		},
+	}
+
+	for _, showAll := range []bool{false, true} {
+		mock.requestedKeys = nil
+		lines, errLine := queryCircuitLinesFrom(mock, false, showAll)
+		if errLine != "" {
+			t.Fatalf("showAll=%v returned unexpected error line: %q", showAll, errLine)
+		}
+		for _, k := range mock.requestedKeys {
+			if k == "address" {
+				t.Fatalf("showAll=%v queried GetInfo(\"address\") unexpectedly", showAll)
+			}
+		}
+		joined := strings.Join(lines, "\n")
+		if strings.Contains(joined, "apparent IP") || strings.Contains(joined, "203.0.113.42") {
+			t.Fatalf("showAll=%v leaked apparent IP in output:\n%s", showAll, joined)
+		}
+		if !strings.Contains(joined, "#15 [HS_SERVICE_REND]") {
+			t.Fatalf("showAll=%v missing expected circuit hop output:\n%s", showAll, joined)
+		}
 	}
 }

@@ -9,8 +9,13 @@ import (
 	"strings"
 
 	"github.com/GNU-LuxTech/Veil/internal/diag"
+	"github.com/cretz/bine/control"
 	binetor "github.com/cretz/bine/tor"
 )
+
+type controlInfoGetter interface {
+	GetInfo(keys ...string) ([]*control.KeyVal, error)
+}
 
 type parsedCircuit struct {
 	id        string
@@ -165,31 +170,33 @@ func ParseCircuitStatus(raw string, dedup bool, showAll bool) []string {
 	return out
 }
 
-// QueryCircuitLines queries the local Tor control port for apparent IP and BUILT circuit hops.
+// QueryCircuitLines queries the local Tor control port for BUILT circuit hops only.
+// It intentionally omits GetInfo("address") so /circuit and -v snapshots can never
+// expose a user's public or LAN IP address in screenshots, recordings, or screen-shares.
 // Tor's anonymity hides your path from outside observers, never from your own Tor client.
 func QueryCircuitLines(t *binetor.Tor, dedup bool, showAll bool) (circuitLines []string, errLine string) {
 	if t == nil || t.Control == nil {
 		return nil, "Tor control port is not connected yet."
 	}
-	// Apparent IP as seen by Tor (often unavailable behind local NAT, so only include if non-empty).
-	if !dedup {
-		if vals, err := t.Control.GetInfo("address"); err == nil && len(vals) > 0 && strings.TrimSpace(vals[0].Val) != "" {
-			circuitLines = append(circuitLines, fmt.Sprintf("apparent IP (as seen by Tor network): %s", strings.TrimSpace(vals[0].Val)))
-		}
+	return queryCircuitLinesFrom(t.Control, dedup, showAll)
+}
+
+func queryCircuitLinesFrom(ctrl controlInfoGetter, dedup bool, showAll bool) (circuitLines []string, errLine string) {
+	if ctrl == nil {
+		return nil, "Tor control port is not connected yet."
 	}
 
 	// Circuit status: relay fingerprints for your built circuits.
 	// Note: The Guard relay will appear identical across many sessions by Tor design
 	// (sticky Guard defends against Guard-discovery attacks — NOT a bug).
-	vals, err := t.Control.GetInfo("circuit-status")
+	vals, err := ctrl.GetInfo("circuit-status")
 	if err != nil {
-		return circuitLines, fmt.Sprintf("Tor circuit-status unavailable: %v", err)
+		return nil, fmt.Sprintf("Tor circuit-status unavailable: %v", err)
 	}
 	if len(vals) == 0 {
-		return append(circuitLines, "no BUILT Tor circuits yet — run /circuit once connected"), ""
+		return []string{"no BUILT Tor circuits yet — run /circuit once connected"}, ""
 	}
-	circuitLines = append(circuitLines, ParseCircuitStatus(vals[0].Val, dedup, showAll)...)
-	return circuitLines, ""
+	return ParseCircuitStatus(vals[0].Val, dedup, showAll), ""
 }
 
 // LogCircuitInfo logs the current Tor circuit snapshot into diag.Default as [CIRCUIT] entries.
