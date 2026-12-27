@@ -160,12 +160,17 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				m.activeTransfer.Transferred = msg.transferred
 				pLine := renderProgressBar(msg.transferred, msg.total, m.activeTransfer.StartTime, true)
-				if m.activeTransfer.ProgressMsgIdx < len(m.messages) {
+				if m.activeTransfer.ProgressMsgIdx >= 0 && m.activeTransfer.ProgressMsgIdx < len(m.messages) {
 					m.messages[m.activeTransfer.ProgressMsgIdx] = pLine
 				}
 				if msg.done {
 					diag.Info("file upload complete: %q (%s, fixed 32 KiB AEAD chunks)", m.activeTransfer.FileName, formatSize(msg.total))
-					m.messages[m.activeTransfer.ProgressMsgIdx] = cmdStyle.Render(fmt.Sprintf("✓ File transfer complete: \"%s\" sent successfully.", m.activeTransfer.FileName))
+					doneLine := cmdStyle.Render(fmt.Sprintf("✓ File transfer complete: \"%s\" sent successfully.", m.activeTransfer.FileName))
+					if m.activeTransfer.ProgressMsgIdx >= 0 && m.activeTransfer.ProgressMsgIdx < len(m.messages) {
+						m.messages[m.activeTransfer.ProgressMsgIdx] = doneLine
+					} else {
+						m.messages = append(m.messages, doneLine)
+					}
 					m.activeTransfer = nil
 				} else {
 					m.refreshChatViewport()
@@ -247,14 +252,19 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 				} else {
 					m.activeTransfer.Transferred += int64(n)
 					pLine := renderProgressBar(m.activeTransfer.Transferred, m.activeTransfer.TotalSize, m.activeTransfer.StartTime, false)
-					if m.activeTransfer.ProgressMsgIdx < len(m.messages) {
+					if m.activeTransfer.ProgressMsgIdx >= 0 && m.activeTransfer.ProgressMsgIdx < len(m.messages) {
 						m.messages[m.activeTransfer.ProgressMsgIdx] = pLine
 					}
 					if m.activeTransfer.Transferred >= m.activeTransfer.TotalSize {
 						destPath := m.activeTransfer.OutputFile.Name()
 						m.activeTransfer.OutputFile.Close()
 						diag.Info("file download complete: %q (%s, fixed 32 KiB AEAD chunks)", m.activeTransfer.FileName, formatSize(m.activeTransfer.TotalSize))
-						m.messages[m.activeTransfer.ProgressMsgIdx] = cmdStyle.Render(fmt.Sprintf("✓ File received: \"%s\" saved to %s", m.activeTransfer.FileName, destPath))
+						doneLine := cmdStyle.Render(fmt.Sprintf("✓ File received: \"%s\" saved to %s", m.activeTransfer.FileName, destPath))
+						if m.activeTransfer.ProgressMsgIdx >= 0 && m.activeTransfer.ProgressMsgIdx < len(m.messages) {
+							m.messages[m.activeTransfer.ProgressMsgIdx] = doneLine
+						} else {
+							m.messages = append(m.messages, doneLine)
+						}
 						m.activeTransfer = nil
 					}
 				}
@@ -273,10 +283,43 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tiCmd
 }
 
+// clearChatMessages scrubs local chat messages from RAM, resets scroll auto-tail,
+// and re-anchors any in-flight file transfer progress bar at index 0.
+func (m *uiModel) clearChatMessages() {
+	for i := range m.messages {
+		m.messages[i] = ""
+	}
+	m.messages = nil
+	if m.activeTransfer != nil {
+		pLine := renderProgressBar(
+			m.activeTransfer.Transferred,
+			m.activeTransfer.TotalSize,
+			m.activeTransfer.StartTime,
+			m.activeTransfer.IsSending,
+		)
+		m.messages = []string{pLine}
+		m.activeTransfer.ProgressMsgIdx = 0
+	}
+	m.chatAutoTail = true
+	m.refreshChatViewport()
+	m.viewport.GotoTop()
+}
+
+// clearDiagnosticsView scrubs buffered -v diagnostic entries while keeping verbose mode
+// and drawer visibility untouched.
+func (m *uiModel) clearDiagnosticsView() {
+	diag.Default.ClearLogs()
+	m.verboseAutoTail = true
+	m.syncVerboseViewport()
+	m.verboseViewport.GotoTop()
+}
+
 func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.Cmd) {
 	if content == "/help" {
 		helpText := "Available Chat Commands:\n" +
 			"  /help              Show this help message\n" +
+			"  /clear             Clear the chat box locally (no peer notification)\n" +
+			"  /clear diag | all  Clear the -v diagnostics drawer, or both chat & diagnostics\n" +
 			"  /license           Display GNU GPLv3 copyright, redistribution & NO WARRANTY notice\n" +
 			"  /support           Display voluntary support & donation channels locally\n" +
 			"  /sas               Display NATO Short Authentication String (SAS)\n" +
@@ -295,6 +338,28 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 		m.appendSystem(helpText)
 		m.refreshChatViewport()
 		return true, tiCmd
+	}
+
+	if content == "/clear" || strings.HasPrefix(content, "/clear ") {
+		arg := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(content, "/clear")))
+		switch arg {
+		case "":
+			m.clearChatMessages()
+			return true, tiCmd
+		case "diag":
+			m.clearDiagnosticsView()
+			m.appendSystem(InfoStyle.Render("Diagnostics drawer cleared."))
+			m.refreshChatViewport()
+			return true, tiCmd
+		case "all":
+			m.clearChatMessages()
+			m.clearDiagnosticsView()
+			return true, tiCmd
+		default:
+			m.appendSystem("Usage: /clear [diag | all]")
+			m.refreshChatViewport()
+			return true, tiCmd
+		}
 	}
 
 	if content == "/license" {

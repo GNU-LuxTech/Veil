@@ -71,6 +71,7 @@ func main() {
 		fmt.Println()
 		fmt.Println(tui.InfoStyle.Render("IN-CHAT COMMANDS:"))
 		fmt.Println("  /help                  Show in-session help menu")
+		fmt.Println("  /clear [diag | all]    Clear chat box locally ('diag' clears -v drawer, 'all' clears both)")
 		fmt.Println("  /license               Display GPLv3 copyright, redistribution & NO WARRANTY notice")
 		fmt.Println("  /support               Display voluntary support & donation channels locally")
 		fmt.Println("  /sas, /verify          Display NATO SAS verification code & fingerprint")

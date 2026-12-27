@@ -108,3 +108,38 @@ func TestVerboseLevelsPaddingAndTags(t *testing.T) {
 		t.Fatalf("expected at least 3 blank separator lines between category transitions, got %d:\n%s", blankCount, out)
 	}
 }
+
+func TestClearLogsPreservesCountersAndResetsCircuitDedup(t *testing.T) {
+	origVerbose := IsEnabled()
+	Default.Wipe()
+	SetEnabled(true)
+	t.Cleanup(func() {
+		SetEnabled(origVerbose)
+		Default.Wipe()
+	})
+
+	Info("entry before clear")
+	Default.IncDummyTx()
+	Default.IncDummyRx()
+	if !Default.MarkCircuitSeen("sig-1") {
+		t.Fatalf("expected first MarkCircuitSeen(sig-1) = true")
+	}
+	if Default.MarkCircuitSeen("sig-1") {
+		t.Fatalf("expected duplicate MarkCircuitSeen(sig-1) = false")
+	}
+
+	Default.ClearLogs()
+	entries, dTx, dRx := Default.Snapshot()
+	if len(entries) != 0 {
+		t.Fatalf("expected 0 entries after ClearLogs, got %d", len(entries))
+	}
+	if dTx != 1 || dRx != 1 {
+		t.Fatalf("ClearLogs should preserve cover counters, got (%d, %d)", dTx, dRx)
+	}
+	if !IsEnabled() {
+		t.Fatalf("ClearLogs should keep verbose enabled")
+	}
+	if !Default.MarkCircuitSeen("sig-1") {
+		t.Fatalf("expected MarkCircuitSeen(sig-1) = true again after ClearLogs")
+	}
+}

@@ -259,6 +259,22 @@ func (h *Hub) Snapshot() (entries []Entry, dummyTx, dummyRx uint64) {
 	return entries, h.dummyTx, h.dummyRx
 }
 
+// ClearLogs scrubs all buffered diagnostic entries and circuit dedup state in RAM
+// while keeping verbose mode state and session cover-traffic counters intact.
+func (h *Hub) ClearLogs() {
+	h.mu.Lock()
+	for i := range h.entries {
+		h.entries[i] = Entry{}
+	}
+	h.entries = nil
+	for k := range h.seenCircuits {
+		delete(h.seenCircuits, k)
+	}
+	h.seenCircuits = nil
+	h.signalLocked()
+	h.mu.Unlock()
+}
+
 // Wipe clears all buffered diagnostic entries, circuit dedup state, and cover-traffic counters in RAM.
 func (h *Hub) Wipe() {
 	h.mu.Lock()
