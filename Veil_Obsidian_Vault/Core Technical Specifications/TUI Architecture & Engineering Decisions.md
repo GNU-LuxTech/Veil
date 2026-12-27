@@ -21,11 +21,11 @@ All 13 states defined in `internal/tui/` (split cleanly across `styles.go`, `mod
 | State | Purpose |
 | :--- | :--- |
 | `StateSplash` | Frameless 6-line ASCII `"VEIL"` banner (`#6124DF` bold + italic subtitle `"Ephemeral • Encrypted • Untraced"`), optional `--burner-mode` pill (`BURNER MODE · RAM-ONLY`), subtly pulsing (`700ms` `splashPulseTickMsg`) `"Press any key to start"` standby prompt, and a quiet bottom-pinned GPLv3 footer (`LicenseFooterLine`). Any non-global key consumes the press cleanly and transitions to `m.nextState`. |
-| `StateCreatePassphrase` | First-run master passphrase creation with confirm step; generates Ed25519 keypair, encrypts with Argon2id + XChaCha20-Poly1305, writes `~/.veil/identity.key` (`0600`). |
-| `StateEnterPassphrase` | Unlocks existing `~/.veil/identity.key` into RAM (`m.myIdentity`). |
-| `StateChangePassphrase` | Implemented in M2 (`783da26`): 3-step current/new/confirm passphrase flow via `--change-passphrase` or Main Menu item (hidden in `--burner-mode`). Atomically re-wraps `vault.key` without rewriting identity or contacts. |
-| `StateMainMenu` | Interactive selector: **Host a Chat (Listen)** vs. **Join a Chat (Connect)**. |
-| `StateInputAddress` | Split Join view: `Saved Contacts` list (`contactsList`) + `.onion` address `textinput`, toggled via `Tab`. |
+| `StateCreatePassphrase` | Centered Veil Purple (`#6124DF`) `Create Vault` card (`Step 1/2` → `Step 2/2`) with nested masked input box and bottom-pinned GPLv3 footer; generates Ed25519 keypair, encrypts with Argon2id + XChaCha20-Poly1305 (`vault.key` + `identity.key`). |
+| `StateEnterPassphrase` | Centered Veil Purple `Unlock Vault` card with nested masked input box, inline error feedback, and bottom-pinned GPLv3 footer; unlocks existing `~/.veil/vault.key` + `identity.key` into RAM (`m.myIdentity`). |
+| `StateChangePassphrase` | Implemented in M2 (`783da26`), centered in `#32`: 3-step `Change Passphrase` card (`Step 1/3`–`3/3`) via `--change-passphrase` or Main Menu (hidden in `--burner-mode`). Atomically re-wraps `vault.key` without rewriting identity or contacts. |
+| `StateMainMenu` | Centered Veil Purple `Main Menu` card (`BURNER` badge in `--burner-mode`, compact single-line Veil-styled list, bottom-pinned GPLv3 footer): **Host a Chat**, **Join a Chat**, **Change Master Passphrase**, **License**, and **Support Veil**. |
+| `StateInputAddress` | Centered Veil Purple `Join a Chat` card (`~68` cols) containing nested `Saved Contacts` list (bounded height, `shortOnion()` descriptions) and `.onion` address input box toggled via `Tab` (`#6124DF` active vs `241` dim), plus a centered `Save Contact` overlay on `Ctrl+S`. |
 | `StateLoading` | Spinner + status text while bootstrapping Tor, creating the onion service, or dialing/handshaking a peer. On host wait (`m.isServer && m.onion != nil`), pressing `c` safely copies the `.onion` address with Windows anti-history & anti-cloud clipboard flags. |
 | `StatePrompt` | Listener acceptance gate (`INCOMING CONNECTION FROM: <peer> — Accept? [y/n]`). Sends `0x01` on `y`, `0x00` on `n`/`Esc`. |
 | `StateKeyMismatchWarning` | Hard security warning when a peer's Ed25519 public key differs from the pinned `PubKey` in `contacts.json`. Defaults to abort (`[y/N]`). |
@@ -63,12 +63,13 @@ All 13 states defined in `internal/tui/` (split cleanly across `styles.go`, `mod
 
 ## 3. Join Screen & Contact Management (`StateInputAddress`)
 
-Introduced in `fe82fcd` (`2026-07-31`) and expanded with CRUD shortcuts in `1533b75` (`2026-08-14`):
+Introduced in `fe82fcd` (`2026-07-31`), expanded with CRUD shortcuts in `1533b75` (`2026-08-14`), and unified into the centered Veil Purple card layout in `#32` (`2026-12-27`):
 
-- When saved contacts exist, focus defaults to the contacts list (`joinFocusList = true`).
-- `Tab` switches focus between the contacts list and the address input box.
-- `Ctrl+D` (contacts list focused) deletes the selected contact immediately via `RemoveContact`.
-- `Ctrl+S` (address input focused) opens an inline nickname sub-prompt (`joinSavingContact = true`) to save the pasted `.onion` address locally.
+- Rendered inside a centered `Join a Chat` card (`~68` cols max, clamped for narrow terminals) above the quiet bottom-pinned GPLv3 footer, matching the `#27` / `#32` pre-session visual flow.
+- When saved contacts exist, focus defaults to the nested `Saved Contacts` list (`joinFocusList = true`, `.onion` `textinput` blurred), with `shortOnion()` descriptions so `(verified)` / `(unverified)` badges never clip.
+- `Tab` switches focus between the nested `Saved Contacts` box (`#6124DF` active / `241` dim) and the `.onion` address input box (properly focusing/blurring `textinput`).
+- `Ctrl+D` (contacts list focused) deletes the selected contact immediately via `RemoveContact` and returns focus to `.onion` input if the list becomes empty.
+- `Ctrl+S` (address input focused) swaps cleanly to a centered `Save Contact` card overlay (`joinSavingContact = true`) to save the pasted `.onion` address locally (or RAM-only in `--burner-mode`).
 - Inline verification badges (`✓` + `(verified)` vs. `(unverified)`) were added in `c73bbec`.
 
 ---

@@ -42,8 +42,24 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 11 entries
-> > [!abstract]- `2026-12-27` · **6 entries**
+> [!example]- **Week 4** · 2 days · 12 entries
+> > [!abstract]- `2026-12-27` · **7 entries**
+> > > [!note]- `18:43` — Implemented `#32`: Centered Veil Purple Card Layout for Pre-Session Screens (Passphrase, Main Menu, Join)
+> > > - **Category:** TUI / Feature / Refactor
+> > > - **Summary:** Eliminated the jarring top-left focus jump after `StateSplash` by unifying all pre-session screens (`StateEnterPassphrase`, `StateCreatePassphrase`, `StateChangePassphrase`, `StateMainMenu`, `StateInputAddress`, and the `Save Contact` overlay) into compact, centered Veil Purple (`#6124DF`) rounded cards matching `#27`, complete with internal `Veil` pill headers, step/burner badges, subtle `───` dividers, nested rounded input boxes, and a shared bottom-pinned GPLv3 footer (`placeCenteredWithFooter`) with exact terminal row budgeting.
+> > > - **Affected Files:**
+> > >   - `internal/tui/layout.go` — Added `cardOuterWidth`, `cardInnerWidth`, `joinContactsListSpec`, `rebuildContactsList`, `placeCenteredWithFooter`, `renderNestedInputBox`, and `renderCenteredCard`; updated `recalcLayout()` to size Main Menu list, passphrase/join/nickname inputs, and bounded Saved Contacts list to their centered cards.
+> > >   - `internal/tui/view.go` — Refactored `renderSplash()` to reuse `placeCenteredWithFooter`, and added `renderPassphraseCard`, `renderMainMenuCard`, and `renderJoinCard` for all 5 pre-session states plus `Save Contact`.
+> > >   - `internal/tui/model.go` — Configured compact single-line Veil Purple `Main Menu` delegate (hiding duplicate title/status/help/pagination), Veil Purple `Saved Contacts` delegate, and `shortOnion()` contact descriptions so `(verified)`/`(unverified)` badges never clip.
+> > >   - `internal/tui/update.go` — Unified `rebuildContactsList()` calls and added crisp `textinput.Focus()`/`Blur()` toggling across `Join a Chat`, `Tab`, `Ctrl+S`, `Esc`, and `Ctrl+D`.
+> > >   - `internal/tui/tui_layout_test.go` — Added `TestPreSessionCenteredCardsLayoutAndExactRowBudget` verifying centered card placement, exact row budgets (`80×24`, `100×28`, `120×34`), bottom-pinned footers, Main Menu items/burner badge, Join `Tab` focus toggle, and `Save Contact` overlay.
+> > >   - `Veil_Obsidian_Vault/Core Technical Specifications/TUI Architecture & Engineering Decisions.md` — Synced Section 1 state table and Section 3 Join screen specification.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test -v ./...` — Passed across all 8 internal packages including new `TestPreSessionCenteredCardsLayoutAndExactRowBudget`.
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux cross-compile (`GOOS=linux GOARCH=amd64`) — Both passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Presentation & pre-session UX layout only; GPLv3 no-warranty footer stays anchored across all pre-session screens; zero changes to cryptography, Tor routing, or experimental/unaudited disclaimer.
+> > > - **Follow-Ups:** Live-test `.\veil.exe` (Unlock → Main Menu → Join → Save Contact) and `.\veil.exe --burner-mode`, then commit & push on approval (`Closes #32`).
 > > > [!note]- `18:26` — Implemented `#31`: Interactive Standby Splash Screen with Pulsing Prompt, Bottom Footer & Burner Badge
 > > > - **Category:** TUI / Feature
 > > > - **Summary:** Replaced the brief `750ms` auto-dismissing splash timer with a clean, frameless interactive standby screen showing a `700ms` pulsing `"Press any key to start"` prompt, a quiet bottom-pinned GPLv3 footer (`LicenseFooterLine`), and an optional `BURNER MODE · RAM-ONLY` badge under `--burner-mode`. Added `shouldShowSplash(cfg)` so `--change-passphrase` also bypasses `StateSplash` alongside `--quiet`, `--listen`, and `--connect`, and ensured the dismiss `tea.KeyMsg` is cleanly consumed on `StateSplash` without leaking into passphrase inputs or Main Menu actions while preserving global `Ctrl+C` and `F12`.
