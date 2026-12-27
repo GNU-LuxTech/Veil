@@ -223,15 +223,20 @@ func TestVerboseDrawerTabFocusAndScroll(t *testing.T) {
 	m = updated.(uiModel)
 	m.syncVerboseViewport()
 
-	if m.verboseFocused || !m.verboseAutoTail {
-		t.Fatalf("expected initial focus=false, autoTail=true")
+	if m.chatFocus != FocusInput || !m.verboseAutoTail {
+		t.Fatalf("expected initial chatFocus=FocusInput, autoTail=true")
 	}
 
-	// Tab focuses drawer and blurs chat textarea.
+	// First Tab moves Input -> Chat; second Tab moves Chat -> Diagnostics and blurs textarea.
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
 	m = updated.(uiModel)
-	if !m.verboseFocused {
-		t.Fatalf("expected Tab to focus diagnostics drawer")
+	if m.chatFocus != FocusChat {
+		t.Fatalf("expected first Tab to focus Chat Box, got %v", m.chatFocus)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = updated.(uiModel)
+	if m.chatFocus != FocusDiagnostics {
+		t.Fatalf("expected second Tab to focus Diagnostics drawer, got %v", m.chatFocus)
 	}
 	if m.textarea.Focused() {
 		t.Fatalf("expected chat textarea blurred while diagnostics drawer is focused")
@@ -254,11 +259,11 @@ func TestVerboseDrawerTabFocusAndScroll(t *testing.T) {
 		t.Fatalf("expected verboseAutoTail=true after End")
 	}
 
-	// Esc returns focus to chat textarea.
+	// Esc returns focus directly to chat Input Box.
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = updated.(uiModel)
-	if m.verboseFocused {
-		t.Fatalf("expected Esc to return focus from drawer to chat")
+	if m.chatFocus != FocusInput {
+		t.Fatalf("expected Esc to return focus from drawer to FocusInput, got %v", m.chatFocus)
 	}
 	if !m.textarea.Focused() {
 		t.Fatalf("expected chat textarea refocused after Esc")
@@ -376,7 +381,7 @@ func TestPanicWipesVerboseHub(t *testing.T) {
 	if len(entries) != 0 || dTx != 0 || dRx != 0 {
 		t.Fatalf("expected executePanic to wipe vHub, got entries=%d tx=%d rx=%d", len(entries), dTx, dRx)
 	}
-	if m.verboseDummyTx != 0 || m.verboseDummyRx != 0 || m.verboseFocused {
+	if m.verboseDummyTx != 0 || m.verboseDummyRx != 0 || m.chatFocus != FocusInput {
 		t.Fatalf("expected model verbose state cleared on panic")
 	}
 }

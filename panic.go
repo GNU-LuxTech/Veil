@@ -299,7 +299,8 @@ func wipeModelMemory(m *uiModel) {
 
 	m.viewport.SetContent("")
 	m.verboseViewport.SetContent("")
-	m.verboseFocused = false
+	m.chatFocus = FocusInput
+	m.chatAutoTail = true
 	m.verboseDummyTx = 0
 	m.verboseDummyRx = 0
 	m.textarea.Reset()

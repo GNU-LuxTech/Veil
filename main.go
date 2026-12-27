@@ -73,6 +73,10 @@ var (
 	cmdStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("75")).Italic(true)
 	focusedStyle        = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("205"))
 	dimStyle            = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("241"))
+	focusedBoxStyle     = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#6124DF"))
+	chatBoxStyle        = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#4A3A7A"))
+	alertBoxStyle       = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("196"))
+	dividerStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("238"))
 	verboseStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Faint(true)  // dim cyan for [DEBUG]
 	verboseInfoStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("255"))              // white for [INFO]
 	verboseCircuitStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("220"))              // yellow for [CIRCUIT]
@@ -98,6 +102,15 @@ const (
 	StateEnterPassphrase
 	StateChangePassphrase
 	StateKeyMismatchWarning
+)
+
+// chatFocus tracks which framed container in StateChat currently owns keyboard input/scrolling.
+type chatFocus int
+
+const (
+	FocusInput chatFocus = iota
+	FocusChat
+	FocusDiagnostics
 )
 
 // -------------------------------------------------------------------------------------
@@ -269,9 +282,10 @@ type uiModel struct {
 	windowWidth  int
 	windowHeight int
 
-	// Diagnostics Drawer (-v / Ctrl+L)
+	// Diagnostics Drawer (-v / Ctrl+L) & 3-Box Focus
 	showVerboseDrawer bool
-	verboseFocused    bool
+	chatFocus         chatFocus
+	chatAutoTail      bool
 	verboseAutoTail   bool
 	verboseViewport   viewport.Model
 	verboseDummyTx    uint64
@@ -315,13 +329,13 @@ func initialModel(contacts map[string]Contact, burner bool) uiModel {
 	s.Spinner = spinner.Dot
 	s.Style = lipgloss.NewStyle().Foreground(lipgloss.Color("205"))
 
-	// Chat UI
+	// Chat UI (compact 1-row inner input box; Enter submits immediately)
 	ta := textarea.New()
-	ta.Placeholder = "Send a message... (/add <name> to save contact, /remove <name> to delete)"
+	ta.Placeholder = "Type a message... (/help for commands, Tab to switch boxes)"
 	ta.Focus()
-	ta.Prompt = "┃ "
+	ta.Prompt = "> "
 	ta.CharLimit = 4096
-	ta.SetHeight(3)
+	ta.SetHeight(1)
 	ta.FocusedStyle.CursorLine = lipgloss.NewStyle()
 	ta.ShowLineNumbers = false
 	ta.KeyMap.InsertNewline.SetEnabled(false)
@@ -354,6 +368,8 @@ func initialModel(contacts map[string]Contact, burner bool) uiModel {
 		textarea:        ta,
 		viewport:        vp,
 		verboseViewport: vvp,
+		chatFocus:       FocusInput,
+		chatAutoTail:    true,
 		verboseAutoTail: true,
 		messages:        []string{},
 		windowWidth:     80,
@@ -446,6 +462,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.windowWidth = msg.Width
 		m.windowHeight = msg.Height
 		m.recalcLayout()
+		m.refreshChatViewport()
 		m.syncVerboseViewport()
 	}
 
@@ -902,14 +919,14 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.fatalError = "Failed to send acceptance signal: " + err.Error()
 					return m, nil
 				}
-				m.state = StateChat
-				m.recalcLayout()
+				m.enterChatReset()
 				m.appendSystem(fmt.Sprintf("Auto-accepted connection from %s (%s.onion)", m.peerNick, m.peerAddress))
 				if m.peerVerified {
 					m.appendSystem(cmdStyle.Render("✓ Peer identity: VERIFIED"))
 				} else {
 					m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
 				}
+				m.refreshChatViewport()
 				if m.sess != nil {
 					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
 				}
@@ -950,14 +967,14 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 
-			m.state = StateChat
-			m.recalcLayout()
+			m.enterChatReset()
 			m.appendSystem("Connected to " + m.peerAddress + ".onion")
 			if m.peerVerified {
 				m.appendSystem(cmdStyle.Render("✓ Session established. Peer identity: VERIFIED"))
 			} else {
 				m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
 			}
+			m.refreshChatViewport()
 			if m.sess != nil {
 				m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
 			}
@@ -985,10 +1002,10 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			val := strings.ToLower(msg.String())
 			if val == "y" {
 				m.conn.Write([]byte{0x01})
-				m.state = StateChat
-				m.recalcLayout()
 				m.messages = []string{}
-				m.viewport.SetContent(infoStyle.Render("E2EE session established with " + m.peerDisplayName() + ". Type /add <name> to save this contact."))
+				m.enterChatReset()
+				m.appendSystem("E2EE session established with " + m.peerDisplayName() + ". Type /add <name> to save this contact.")
+				m.refreshChatViewport()
 				vlogInfo("incoming connection accepted → session active")
 				if m.sess != nil {
 					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
@@ -1028,8 +1045,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.sasPromptSaveContact = false
 						m.sasNickInput.SetValue("")
 						m.appendSystem(cmdStyle.Render("✓ SAS Identity Verified! Session is secure against MitM attacks."))
-						m.viewport.SetContent(strings.Join(m.messages, "\n"))
-						m.viewport.GotoBottom()
+						m.refreshChatViewport()
 						return m, nil
 
 					case tea.KeyEnter:
@@ -1052,8 +1068,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.sasPromptSaveContact = false
 						m.sasNickInput.SetValue("")
 						m.appendSystem(cmdStyle.Render("✓ SAS Identity Verified! Session is secure against MitM attacks."))
-						m.viewport.SetContent(strings.Join(m.messages, "\n"))
-						m.viewport.GotoBottom()
+						m.refreshChatViewport()
 						return m, nil
 					}
 				}
@@ -1066,8 +1081,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.showSASModal = false
 					m.sasPromptSaveContact = false
 					m.appendSystem(infoStyle.Render("SAS verification modal dismissed."))
-					m.viewport.SetContent(strings.Join(m.messages, "\n"))
-					m.viewport.GotoBottom()
+					m.refreshChatViewport()
 					return m, nil
 				case "enter", "y", "Y":
 					// Pin key and update contact if existing contact
@@ -1086,43 +1100,40 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.showSASModal = false
 					vlogInfo("SAS identity verified for %s.onion (key pinned=%v)", m.peerAddress, m.peerNick != "")
 					m.appendSystem(cmdStyle.Render("✓ SAS Identity Verified! Session is secure against MitM attacks."))
-					m.viewport.SetContent(strings.Join(m.messages, "\n"))
-					m.viewport.GotoBottom()
+					m.refreshChatViewport()
 					return m, nil
 				}
 			}
 			return m, nil
 		}
 
-		// ── Diagnostics Drawer Focus & Scroll (Tab toggle) ────────────
-		if keyMsg, ok := msg.(tea.KeyMsg); ok && m.showVerboseDrawer {
-			if keyMsg.Type == tea.KeyTab {
-				m.verboseFocused = !m.verboseFocused
-				if m.verboseFocused {
-					m.textarea.Blur()
-				} else {
-					m.textarea.Focus()
-					return m, textarea.Blink
-				}
-				return m, nil
+		// ── 3-Box Focus Cycle (Tab / Shift+Tab / Esc) ──────────────────
+		// Focus order: Input -> Chat -> Diagnostics (when visible) -> Input.
+		if keyMsg, ok := msg.(tea.KeyMsg); ok {
+			switch keyMsg.Type {
+			case tea.KeyTab:
+				cmd := m.cycleChatFocus(true)
+				return m, cmd
+			case tea.KeyShiftTab:
+				cmd := m.cycleChatFocus(false)
+				return m, cmd
 			}
-			if m.verboseFocused {
+			if m.chatFocus != FocusInput {
 				if keyMsg.Type == tea.KeyEsc {
-					m.verboseFocused = false
-					m.textarea.Focus()
-					return m, textarea.Blink
+					cmd := m.setChatFocus(FocusInput)
+					return m, cmd
 				}
-				m.handleVerboseScroll(keyMsg)
+				if m.chatFocus == FocusChat {
+					m.handleChatScroll(keyMsg)
+				} else if m.chatFocus == FocusDiagnostics {
+					m.handleVerboseScroll(keyMsg)
+				}
 				return m, nil
 			}
 		}
 
-		var (
-			tiCmd tea.Cmd
-			vpCmd tea.Cmd
-		)
+		var tiCmd tea.Cmd
 		m.textarea, tiCmd = m.textarea.Update(msg)
-		m.viewport, vpCmd = m.viewport.Update(msg)
 
 		switch msg := msg.(type) {
 		case tea.KeyMsg:
@@ -1130,7 +1141,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				content := strings.TrimSpace(m.textarea.Value())
 				m.textarea.Reset()
 				if content == "" {
-					return m, tea.Batch(tiCmd, vpCmd)
+					return m, tiCmd
 				}
 
 				// ── Slash commands ─────────────────────────────────────────────
@@ -1151,9 +1162,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						"  /panic             Emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)\n" +
 						"  /panic --shred     Emergency wipe AND shred/delete ~/.veil/ (incl. Tor logs/state) on disk"
 					m.appendSystem(helpText)
-					m.viewport.SetContent(strings.Join(m.messages, "\n"))
-					m.viewport.GotoBottom()
-					return m, tea.Batch(tiCmd, vpCmd)
+					m.refreshChatViewport()
+					return m, tiCmd
 				}
 
 				if content == "/verbose" || strings.HasPrefix(content, "/verbose ") {
@@ -1162,20 +1172,17 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					case "on":
 						cmd := m.setVerboseModeUI(true)
 						m.appendSystem(cmdStyle.Render("✓ Verbose diagnostics ON (Ctrl+L hides/shows drawer, Tab focuses drawer, /verbose off disables)."))
-						m.viewport.SetContent(strings.Join(m.messages, "\n"))
-						m.viewport.GotoBottom()
-						return m, tea.Batch(tiCmd, vpCmd, cmd)
+						m.refreshChatViewport()
+						return m, tea.Batch(tiCmd, cmd)
 					case "off":
 						cmd := m.setVerboseModeUI(false)
 						m.appendSystem(infoStyle.Render("Verbose diagnostics OFF (/verbose on to re-enable)."))
-						m.viewport.SetContent(strings.Join(m.messages, "\n"))
-						m.viewport.GotoBottom()
-						return m, tea.Batch(tiCmd, vpCmd, cmd)
+						m.refreshChatViewport()
+						return m, tea.Batch(tiCmd, cmd)
 					default:
 						m.appendSystem("Usage: /verbose on | off")
-						m.viewport.SetContent(strings.Join(m.messages, "\n"))
-						m.viewport.GotoBottom()
-						return m, tea.Batch(tiCmd, vpCmd)
+						m.refreshChatViewport()
+						return m, tiCmd
 					}
 				}
 
@@ -1183,15 +1190,13 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					arg := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(content, "/circuit")))
 					if arg != "" && arg != "all" {
 						m.appendSystem("Usage: /circuit [all]")
-						m.viewport.SetContent(strings.Join(m.messages, "\n"))
-						m.viewport.GotoBottom()
-						return m, tea.Batch(tiCmd, vpCmd)
+						m.refreshChatViewport()
+						return m, tiCmd
 					}
 					if m.t == nil || m.t.Control == nil {
 						m.appendSystem(infoStyle.Render("Tor control port is not active in this session."))
-						m.viewport.SetContent(strings.Join(m.messages, "\n"))
-						m.viewport.GotoBottom()
-						return m, tea.Batch(tiCmd, vpCmd)
+						m.refreshChatViewport()
+						return m, tiCmd
 					}
 					showAll := arg == "all"
 					if showAll {
@@ -1199,9 +1204,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					} else {
 						m.appendSystem(infoStyle.Render("Querying Tor control port for active session circuits..."))
 					}
-					m.viewport.SetContent(strings.Join(m.messages, "\n"))
-					m.viewport.GotoBottom()
-					return m, tea.Batch(tiCmd, vpCmd, fetchCircuitReportCmd(m.t, showAll))
+					m.refreshChatViewport()
+					return m, tea.Batch(tiCmd, fetchCircuitReportCmd(m.t, showAll))
 				}
 
 				if content == "/copy" {
@@ -1214,9 +1218,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.appendSystem(cmdStyle.Render("✓ Copied your .onion address safely (Win+V & Cloud Clipboard excluded)."))
 						vlogInfo("copied own .onion address safely to clipboard (Win+V & Cloud Clipboard excluded)")
 					}
-					m.viewport.SetContent(strings.Join(m.messages, "\n"))
-					m.viewport.GotoBottom()
-					return m, tea.Batch(tiCmd, vpCmd)
+					m.refreshChatViewport()
+					return m, tiCmd
 				}
 
 				if content == "/copy peer" {
@@ -1228,9 +1231,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.appendSystem(cmdStyle.Render("✓ Copied peer .onion address safely (Win+V & Cloud Clipboard excluded)."))
 						vlogInfo("copied peer .onion address safely to clipboard (Win+V & Cloud Clipboard excluded)")
 					}
-					m.viewport.SetContent(strings.Join(m.messages, "\n"))
-					m.viewport.GotoBottom()
-					return m, tea.Batch(tiCmd, vpCmd)
+					m.refreshChatViewport()
+					return m, tiCmd
 				}
 
 				if content == "/panic" {
@@ -1245,7 +1247,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 				if content == "/sas" || content == "/verify" {
 					m.showSASModal = true
-					return m, tea.Batch(tiCmd, vpCmd)
+					return m, tiCmd
 				}
 
 				if strings.HasPrefix(content, "/add ") {
@@ -1263,9 +1265,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						}
 						m.appendSystem(cmdStyle.Render("✓ Contact saved: \"" + nickname + "\" → " + m.peerAddress + ".onion" + suffix))
 					}
-					m.viewport.SetContent(strings.Join(m.messages, "\n"))
-					m.viewport.GotoBottom()
-					return m, tea.Batch(tiCmd, vpCmd)
+					m.refreshChatViewport()
+					return m, tiCmd
 				}
 
 				if strings.HasPrefix(content, "/remove ") {
@@ -1281,9 +1282,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						}
 						m.appendSystem(cmdStyle.Render("✓ Contact removed: \"" + nickname + "\""))
 					}
-					m.viewport.SetContent(strings.Join(m.messages, "\n"))
-					m.viewport.GotoBottom()
-					return m, tea.Batch(tiCmd, vpCmd)
+					m.refreshChatViewport()
+					return m, tiCmd
 				}
 
 				if strings.HasPrefix(content, "/send ") {
@@ -1308,9 +1308,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							m.appendSystem(cmdStyle.Render(fmt.Sprintf("Sent file offer: \"%s\" (%s). Waiting for peer...", offer.Name, formatSize(offer.Size))))
 						}
 					}
-					m.viewport.SetContent(strings.Join(m.messages, "\n"))
-					m.viewport.GotoBottom()
-					return m, tea.Batch(tiCmd, vpCmd)
+					m.refreshChatViewport()
+					return m, tiCmd
 				}
 
 				if content == "/accept" {
@@ -1346,9 +1345,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							m.pendingOffer = nil
 						}
 					}
-					m.viewport.SetContent(strings.Join(m.messages, "\n"))
-					m.viewport.GotoBottom()
-					return m, tea.Batch(tiCmd, vpCmd)
+					m.refreshChatViewport()
+					return m, tiCmd
 				}
 
 				if content == "/reject" {
@@ -1359,9 +1357,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.appendSystem(cmdStyle.Render(fmt.Sprintf("Rejected file offer for \"%s\".", m.pendingOffer.Name)))
 						m.pendingOffer = nil
 					}
-					m.viewport.SetContent(strings.Join(m.messages, "\n"))
-					m.viewport.GotoBottom()
-					return m, tea.Batch(tiCmd, vpCmd)
+					m.refreshChatViewport()
+					return m, tiCmd
 				}
 
 				// ── Regular message — pad, encrypt & send ───────────────────────
@@ -1370,8 +1367,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				} else {
 					m.messages = append(m.messages, myMsgStyle.Render("YOU: ")+content)
 				}
-				m.viewport.SetContent(strings.Join(m.messages, "\n"))
-				m.viewport.GotoBottom()
+				m.refreshChatViewport()
 			}
 
 		case circuitSnapshotMsg:
@@ -1385,9 +1381,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.appendSystem(verboseCircuitStyle.Render(b.String()))
 			}
-			m.viewport.SetContent(strings.Join(m.messages, "\n"))
-			m.viewport.GotoBottom()
-			return m, tea.Batch(tiCmd, vpCmd)
+			m.refreshChatViewport()
+			return m, tiCmd
 
 		case fileProgressMsg:
 			if m.activeTransfer != nil && m.activeTransfer.IsSending {
@@ -1405,15 +1400,13 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.messages[m.activeTransfer.ProgressMsgIdx] = cmdStyle.Render(fmt.Sprintf("✓ File transfer complete: \"%s\" sent successfully.", m.activeTransfer.FileName))
 						m.activeTransfer = nil
 					} else {
-						m.viewport.SetContent(strings.Join(m.messages, "\n"))
-						m.viewport.GotoBottom()
-						return m, tea.Batch(tiCmd, vpCmd, waitForProgressMsg(m.progressSub))
+						m.refreshChatViewport()
+						return m, tea.Batch(tiCmd, waitForProgressMsg(m.progressSub))
 					}
 				}
 			}
-			m.viewport.SetContent(strings.Join(m.messages, "\n"))
-			m.viewport.GotoBottom()
-			return m, tea.Batch(tiCmd, vpCmd)
+			m.refreshChatViewport()
+			return m, tiCmd
 
 		case chatMsg:
 			if msg.fileOffer != nil {
@@ -1468,9 +1461,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							m.activeTransfer.ProgressMsgIdx = len(m.messages) - 1
 							m.progressSub = make(chan fileProgressMsg, 100)
 							sendCmd := sendFileChunksCmd(m.sess, m.sendingFilePath, m.progressSub)
-							m.viewport.SetContent(strings.Join(m.messages, "\n"))
-							m.viewport.GotoBottom()
-							return m, tea.Batch(tiCmd, vpCmd, sendCmd, waitForChatMsg(m.chatSub))
+							m.refreshChatViewport()
+							return m, tea.Batch(tiCmd, sendCmd, waitForChatMsg(m.chatSub))
 						}
 					}
 				} else {
@@ -1504,14 +1496,13 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				m.messages = append(m.messages, peerMsgStyle.Render(m.peerDisplayName()+": ")+msg.content)
 			}
-			m.viewport.SetContent(strings.Join(m.messages, "\n"))
-			m.viewport.GotoBottom()
+			m.refreshChatViewport()
 			if !msg.dropped {
-				return m, tea.Batch(tiCmd, vpCmd, waitForChatMsg(m.chatSub))
+				return m, tea.Batch(tiCmd, waitForChatMsg(m.chatSub))
 			}
-			return m, tea.Batch(tiCmd, vpCmd)
+			return m, tiCmd
 		}
-		return m, tea.Batch(tiCmd, vpCmd)
+		return m, tiCmd
 
 	// ── KEY MISMATCH WARNING ──────────────────────────────────────────────────
 	case StateKeyMismatchWarning:
@@ -1533,7 +1524,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.conn = nil
 				}
 				m.state = StateMainMenu
-				m.verboseFocused = false
+				m.chatFocus = FocusInput
 				m.recalcLayout()
 				vlogWarn("aborted session after key mismatch warning")
 				return m, nil
@@ -1549,11 +1540,11 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 				m.peerVerified = false
-				m.state = StateChat
-				m.recalcLayout()
+				m.enterChatReset()
 				vlogWarn("user proceeded UNVERIFIED after key mismatch warning")
 				m.appendSystem(errorStyle.Render("⚠ CONTINUED UNVERIFIED AFTER KEY MISMATCH WARNING!"))
 				m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
+				m.refreshChatViewport()
 				if m.sess != nil {
 					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
 				}
@@ -1579,7 +1570,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.t = nil
 				}
 				m.state = StateMainMenu
-				m.verboseFocused = false
+				m.chatFocus = FocusInput
 				m.recalcLayout()
 				return m, nil
 			}
@@ -1615,6 +1606,115 @@ func (m uiModel) supportsVerboseDrawer() bool {
 	}
 }
 
+// enterChatReset transitions cleanly into StateChat with FocusInput active and auto-tail enabled.
+func (m *uiModel) enterChatReset() {
+	m.state = StateChat
+	m.chatFocus = FocusInput
+	m.chatAutoTail = true
+	m.textarea.Focus()
+	m.recalcLayout()
+}
+
+// setChatFocus switches keyboard focus among FocusInput, FocusChat, and FocusDiagnostics.
+func (m *uiModel) setChatFocus(target chatFocus) tea.Cmd {
+	if target == FocusDiagnostics && !m.showVerboseDrawer {
+		target = FocusInput
+	}
+	m.chatFocus = target
+	if target == FocusInput && !m.showSASModal {
+		m.textarea.Focus()
+		return textarea.Blink
+	}
+	m.textarea.Blur()
+	return nil
+}
+
+// cycleChatFocus cycles forward (Tab) or backward (Shift+Tab) across the active framed panes:
+// Input -> Chat -> Diagnostics (if visible) -> Input.
+func (m *uiModel) cycleChatFocus(forward bool) tea.Cmd {
+	order := []chatFocus{FocusInput, FocusChat}
+	if m.showVerboseDrawer {
+		order = append(order, FocusDiagnostics)
+	}
+	idx := 0
+	for i, f := range order {
+		if f == m.chatFocus {
+			idx = i
+			break
+		}
+	}
+	if forward {
+		idx = (idx + 1) % len(order)
+	} else {
+		idx = (idx - 1 + len(order)) % len(order)
+	}
+	return m.setChatFocus(order[idx])
+}
+
+// refreshChatViewport soft-wraps all chat messages to m.viewport.Width so long lines never
+// clip the Chat Box border, and auto-tails only when m.chatAutoTail is active.
+func (m *uiModel) refreshChatViewport() {
+	wrapW := m.viewport.Width
+	if wrapW < 20 {
+		wrapW = 76
+	}
+	if len(m.messages) == 0 {
+		m.viewport.SetContent("")
+		return
+	}
+	wrapStyle := lipgloss.NewStyle().Width(wrapW)
+	rendered := make([]string, len(m.messages))
+	for i, msg := range m.messages {
+		rendered[i] = wrapStyle.Render(msg)
+	}
+	m.viewport.SetContent(strings.Join(rendered, "\n"))
+	if m.chatAutoTail {
+		m.viewport.GotoBottom()
+	}
+}
+
+// handleChatScroll processes scrolling keys when FocusChat owns keyboard focus.
+func (m *uiModel) handleChatScroll(msg tea.KeyMsg) bool {
+	switch msg.Type {
+	case tea.KeyUp:
+		m.viewport.LineUp(1)
+		m.chatAutoTail = m.viewport.AtBottom()
+		return true
+	case tea.KeyDown:
+		m.viewport.LineDown(1)
+		m.chatAutoTail = m.viewport.AtBottom()
+		return true
+	case tea.KeyPgUp:
+		m.viewport.HalfViewUp()
+		m.chatAutoTail = m.viewport.AtBottom()
+		return true
+	case tea.KeyPgDown:
+		m.viewport.HalfViewDown()
+		m.chatAutoTail = m.viewport.AtBottom()
+		return true
+	case tea.KeyHome:
+		m.viewport.GotoTop()
+		m.chatAutoTail = m.viewport.AtBottom()
+		return true
+	case tea.KeyEnd:
+		m.viewport.GotoBottom()
+		m.chatAutoTail = true
+		return true
+	default:
+		switch msg.String() {
+		case "k":
+			m.viewport.LineUp(1)
+			m.chatAutoTail = m.viewport.AtBottom()
+			return true
+		case "j":
+			m.viewport.LineDown(1)
+			m.chatAutoTail = m.viewport.AtBottom()
+			return true
+		}
+		return false
+	}
+}
+
 // verboseDrawerOuterHeight returns the total terminal rows reserved for the bottom drawer
 // (including rounded border and header line), ~30% of window height clamped to [5, 12].
 func (m uiModel) verboseDrawerOuterHeight() int {
@@ -1632,8 +1732,12 @@ func (m uiModel) verboseDrawerOuterHeight() int {
 	if outer > 12 {
 		outer = 12
 	}
-	if h-outer < 8 {
-		outer = h - 8
+	minAbove := 7
+	if m.state == StateChat {
+		minAbove = 9 // 6-row min Chat Box + 3-row Input Box
+	}
+	if h-outer < minAbove {
+		outer = h - minAbove
 		if outer < 4 {
 			outer = 4
 		}
@@ -1641,7 +1745,7 @@ func (m uiModel) verboseDrawerOuterHeight() int {
 	return outer
 }
 
-// recalcLayout sizes all TUI viewports and inputs for the current window dimensions and drawer state.
+// recalcLayout sizes all framed TUI containers, viewports, and inputs with exact row budgeting.
 func (m *uiModel) recalcLayout() {
 	w := m.windowWidth
 	h := m.windowHeight
@@ -1656,27 +1760,21 @@ func (m *uiModel) recalcLayout() {
 	m.textinput.Width = max(10, w-4)
 
 	drawerOuterH := m.verboseDrawerOuterHeight()
-	headerHeight := 1
-	footerHeight := m.textarea.Height() + 1
-	chatH := h - (headerHeight + footerHeight + drawerOuterH)
-	if chatH < 3 {
-		chatH = 3
+	// Chat Box (top) + Input Box (3 rows outer: 1 typing line + 2 borders) + Diagnostics Box (bottom).
+	const inputOuterH = 3
+	chatOuterH := h - inputOuterH - drawerOuterH
+	if chatOuterH < 6 {
+		chatOuterH = 6
 	}
-	m.viewport.Width = w
-	m.viewport.Height = chatH
-	m.textarea.SetWidth(w)
+	innerW := max(20, w-4) // 2 rounded border cols + 2 horizontal padding cols
+	// Chat Box inner chrome: 2 border rows + 1 header row + 1 divider row = 4 rows.
+	m.viewport.Width = innerW
+	m.viewport.Height = max(2, chatOuterH-4)
+	m.textarea.SetWidth(innerW)
 
 	if drawerOuterH > 0 {
-		vpW := w - 4
-		if vpW < 20 {
-			vpW = 20
-		}
-		vpH := drawerOuterH - 3 // 2 border lines + 1 drawer header line
-		if vpH < 1 {
-			vpH = 1
-		}
-		m.verboseViewport.Width = vpW
-		m.verboseViewport.Height = vpH
+		m.verboseViewport.Width = innerW
+		m.verboseViewport.Height = max(1, drawerOuterH-3) // 2 border rows + 1 header row
 	}
 
 	contactsH := h/2 - 4
@@ -1725,17 +1823,18 @@ func (m *uiModel) toggleVerboseDrawerVisibility() tea.Cmd {
 	}
 	m.showVerboseDrawer = !m.showVerboseDrawer
 	if !m.showVerboseDrawer {
-		m.verboseFocused = false
-		m.recalcLayout()
-		if m.state == StateChat && !m.showSASModal {
-			m.textarea.Focus()
-			return textarea.Blink
+		var focusCmd tea.Cmd
+		if m.chatFocus == FocusDiagnostics {
+			focusCmd = m.setChatFocus(FocusInput)
 		}
-		return nil
+		m.recalcLayout()
+		m.refreshChatViewport()
+		return focusCmd
 	}
 
 	m.verboseAutoTail = true
 	m.recalcLayout()
+	m.refreshChatViewport()
 	m.syncVerboseViewport()
 	return nil
 }
@@ -1748,17 +1847,18 @@ func (m *uiModel) setVerboseModeUI(enable bool) tea.Cmd {
 	m.showVerboseDrawer = enable
 
 	if !enable {
-		m.verboseFocused = false
-		m.recalcLayout()
-		if m.state == StateChat && !m.showSASModal {
-			m.textarea.Focus()
-			return textarea.Blink
+		var focusCmd tea.Cmd
+		if m.chatFocus == FocusDiagnostics {
+			focusCmd = m.setChatFocus(FocusInput)
 		}
-		return nil
+		m.recalcLayout()
+		m.refreshChatViewport()
+		return focusCmd
 	}
 
 	m.verboseAutoTail = true
 	m.recalcLayout()
+	m.refreshChatViewport()
 	if !wasEnabled {
 		vlogInfo("verbose mode enabled via /verbose on (RAM-only, Ctrl+L hides/shows drawer)")
 	}
@@ -1800,13 +1900,13 @@ func (m *uiModel) handleVerboseScroll(msg tea.KeyMsg) bool {
 	default:
 		switch msg.String() {
 		case "k":
-			if m.verboseFocused {
+			if m.chatFocus == FocusDiagnostics {
 				m.verboseViewport.LineUp(1)
 				m.verboseAutoTail = m.verboseViewport.AtBottom()
 				return true
 			}
 		case "j":
-			if m.verboseFocused {
+			if m.chatFocus == FocusDiagnostics {
 				m.verboseViewport.LineDown(1)
 				m.verboseAutoTail = m.verboseViewport.AtBottom()
 				return true
@@ -1816,7 +1916,97 @@ func (m *uiModel) handleVerboseScroll(msg tea.KeyMsg) bool {
 	}
 }
 
-// renderVerboseDrawer renders the bottom Lipgloss Split Diagnostics Drawer.
+// renderBoxHeader formats a single-line box header with left title/status and right-aligned hints.
+func renderBoxHeader(left, right string, innerW int) string {
+	if innerW < 20 {
+		innerW = 20
+	}
+	lw := lipgloss.Width(left)
+	rw := lipgloss.Width(right)
+	if rw > 0 && lw+rw+2 <= innerW {
+		gap := strings.Repeat(" ", innerW-lw-rw)
+		return left + gap + right
+	}
+	return lipgloss.NewStyle().MaxWidth(innerW).Render(left)
+}
+
+// shortOnion abbreviates a 56-char Tor v3 onion ID for tight single-line headers
+// (e.g., "xergprunqc...n57a.onion") while leaving short test IDs intact.
+func shortOnion(id string) string {
+	id = strings.TrimSuffix(id, ".onion")
+	if len(id) > 18 {
+		return id[:10] + "..." + id[len(id)-4:] + ".onion"
+	}
+	return id + ".onion"
+}
+
+// renderChatBox renders the top framed Chat container with internal header, divider, and messages.
+func (m uiModel) renderChatBox() string {
+	w, h := m.windowWidth, m.windowHeight
+	if w <= 0 {
+		w = 80
+	}
+	if h <= 0 {
+		h = 24
+	}
+	const inputOuterH = 3
+	chatOuterH := max(6, h-inputOuterH-m.verboseDrawerOuterHeight())
+	innerW := max(20, w-4)
+
+	onionDisplay := shortOnion(m.peerAddress)
+	peerLabel := onionDisplay
+	if m.peerNick != "" {
+		badge := " (unverified)"
+		if m.peerVerified {
+			badge = " [✓ VERIFIED]"
+		}
+		peerLabel = m.peerNick + badge + " (" + onionDisplay + ")"
+	}
+	tailBadge := ""
+	if !m.chatAutoTail {
+		tailBadge = " " + promptStyle.Render("[PAUSED — End]")
+	}
+	left := titleStyle.Render("Veil") + " " + verboseInfoStyle.Render(peerLabel) + tailBadge
+	var right string
+	if m.chatFocus == FocusChat {
+		right = infoStyle.Render("[↑↓/PgUp/PgDn] [Tab] [Esc] input")
+	} else {
+		right = infoStyle.Render("[/help]  [F12] panic")
+	}
+
+	header := renderBoxHeader(left, right, innerW)
+	divider := dividerStyle.Render(strings.Repeat("─", innerW))
+	body := header + "\n" + divider + "\n" + m.viewport.View()
+
+	border := chatBoxStyle
+	if m.chatFocus == FocusChat {
+		border = focusedBoxStyle
+	}
+	return border.Copy().
+		Width(max(20, w-2)).
+		Height(max(4, chatOuterH-2)).
+		Padding(0, 1).
+		Render(body)
+}
+
+// renderInputBox renders the compact 3-row framed Input container around m.textarea.
+func (m uiModel) renderInputBox() string {
+	w := m.windowWidth
+	if w <= 0 {
+		w = 80
+	}
+	border := dimStyle
+	if m.chatFocus == FocusInput {
+		border = focusedBoxStyle
+	}
+	return border.Copy().
+		Width(max(20, w-2)).
+		Height(1).
+		Padding(0, 1).
+		Render(m.textarea.View())
+}
+
+// renderVerboseDrawer renders the bottom framed Diagnostics container.
 func (m uiModel) renderVerboseDrawer() string {
 	outerH := m.verboseDrawerOuterHeight()
 	if outerH <= 0 {
@@ -1831,8 +2021,8 @@ func (m uiModel) renderVerboseDrawer() string {
 	coverBadge := fmt.Sprintf("cover TX:%d RX:%d", m.verboseDummyTx, m.verboseDummyRx)
 	var controls string
 	if m.state == StateChat {
-		if m.verboseFocused {
-			controls = "[↑↓/PgUp/PgDn] [Tab/Esc] chat [Ctrl+L] hide"
+		if m.chatFocus == FocusDiagnostics {
+			controls = "[↑↓/PgUp/PgDn] [Tab/Esc] input [Ctrl+L] hide"
 		} else {
 			controls = "[Tab] focus [Ctrl+L] hide"
 		}
@@ -1851,8 +2041,8 @@ func (m uiModel) renderVerboseDrawer() string {
 
 	body := header + "\n" + m.verboseViewport.View()
 	borderStyle := dimStyle
-	if m.verboseFocused {
-		borderStyle = focusedStyle
+	if m.chatFocus == FocusDiagnostics {
+		borderStyle = focusedBoxStyle
 	}
 	return borderStyle.Copy().
 		Width(max(20, w-2)).
@@ -1861,19 +2051,36 @@ func (m uiModel) renderVerboseDrawer() string {
 		Render(body)
 }
 
-// withVerboseDrawer anchors the Split Diagnostics Drawer at the bottom of non-chat session screens.
-func (m uiModel) withVerboseDrawer(primary string) string {
-	outerH := m.verboseDrawerOuterHeight()
-	if outerH <= 0 {
-		return primary
+// renderSessionBox wraps pre-chat session screens (Loading, Prompt, KeyMismatch, FatalError)
+// in a matching rounded top container anchored seamlessly above the Diagnostics drawer.
+func (m uiModel) renderSessionBox(title, rightHint, content string, border lipgloss.Style) string {
+	w, h := m.windowWidth, m.windowHeight
+	if w <= 0 {
+		w = 80
 	}
-	h := m.windowHeight
 	if h <= 0 {
 		h = 24
 	}
-	topH := max(4, h-outerH)
-	top := lipgloss.NewStyle().Height(topH).MaxHeight(topH).Render(primary)
-	return lipgloss.JoinVertical(lipgloss.Left, top, m.renderVerboseDrawer())
+	outerH := m.verboseDrawerOuterHeight()
+	topOuterH := max(6, h-outerH)
+	innerW := max(20, w-4)
+
+	left := titleStyle.Render("Veil") + "  " + verboseInfoStyle.Render(title)
+	right := infoStyle.Render(rightHint)
+	header := renderBoxHeader(left, right, innerW)
+	divider := dividerStyle.Render(strings.Repeat("─", innerW))
+	body := header + "\n" + divider + "\n" + content
+
+	topBox := border.Copy().
+		Width(max(20, w-2)).
+		Height(max(4, topOuterH-2)).
+		Padding(0, 1).
+		Render(body)
+
+	if outerH > 0 {
+		return lipgloss.JoinVertical(lipgloss.Left, topBox, m.renderVerboseDrawer())
+	}
+	return topBox
 }
 
 // peerDisplayName returns the peer's nickname if known, otherwise their address.
@@ -2010,17 +2217,21 @@ func (m uiModel) View() string {
 		)
 
 	case StateLoading:
-		view := fmt.Sprintf("\n  %s %s\n", m.spinner.View(), m.loadingMsg)
+		modeTitle := "Connecting"
+		if m.isServer {
+			modeTitle = "Hosting"
+		}
+		view := fmt.Sprintf("\n%s %s\n", m.spinner.View(), m.loadingMsg)
 		if m.isServer && m.onion != nil {
-			view += "\n  " + infoStyle.Render("[c] Copy .onion safely (excluded from Win+V & Cloud Clipboard)") + "\n"
+			view += "\n" + infoStyle.Render("[c] Copy .onion safely (excluded from Win+V & Cloud Clipboard)") + "\n"
 			if m.copyStatusMsg != "" {
-				view += "  " + m.copyStatusMsg + "\n"
+				view += m.copyStatusMsg + "\n"
 			}
 		}
 		if isVerboseEnabled() && !m.showVerboseDrawer {
-			view += "\n  " + infoStyle.Render("[Ctrl+L] Show diagnostics drawer") + "\n"
+			view += "\n" + infoStyle.Render("[Ctrl+L] Show diagnostics drawer") + "\n"
 		}
-		return m.withVerboseDrawer(view)
+		return m.renderSessionBox(modeTitle, "[F12] panic", view, chatBoxStyle)
 
 	case StatePrompt:
 		peerLabel := m.peerAddress + ".onion"
@@ -2028,25 +2239,17 @@ func (m uiModel) View() string {
 			peerLabel = m.peerNick + " (" + m.peerAddress + ".onion)"
 		}
 		promptView := fmt.Sprintf(
-			"\n  %s\n\n  Accept? [y/n]",
+			"\n%s\n\nAccept? [y/n]",
 			promptStyle.Render("INCOMING CONNECTION FROM: "+peerLabel),
 		)
-		return m.withVerboseDrawer(promptView)
+		return m.renderSessionBox("Incoming Connection", "[y/n] respond  [F12] panic", promptView, focusedBoxStyle)
 
 	case StateChat:
-		peerLabel := m.peerAddress + ".onion"
-		if m.peerNick != "" {
-			badge := " (unverified)"
-			if m.peerVerified {
-				badge = " [✓ VERIFIED]"
-			}
-			peerLabel = m.peerNick + badge + " (" + m.peerAddress + ".onion)"
-		}
-		header := titleStyle.Render("Veil  |  " + peerLabel)
-		chatView := fmt.Sprintf("%s\n%s\n\n%s", header, m.viewport.View(), m.textarea.View())
+		parts := []string{m.renderChatBox(), m.renderInputBox()}
 		if m.showVerboseDrawer {
-			chatView += "\n" + m.renderVerboseDrawer()
+			parts = append(parts, m.renderVerboseDrawer())
 		}
+		chatView := lipgloss.JoinVertical(lipgloss.Left, parts...)
 
 		if m.showSASModal {
 			var modalContent string
@@ -2099,32 +2302,30 @@ func (m uiModel) View() string {
 			name = m.peerAddress + ".onion"
 		}
 		warningText := fmt.Sprintf(
-			"  %s\n\n"+
-				"  Connecting to %s (%s.onion)...\n"+
-				"  Performing key handshake...\n\n"+
-				"  %s\n"+
-				"  This could mean %s reinstalled Veil or lost their key —\n"+
-				"  or someone else is impersonating their onion address.\n\n"+
-				"  New NATO Code:  %s\n"+
-				"  Fingerprint:   %s\n\n"+
-				"  Proceed anyway? [y/N] (Session will be UNVERIFIED)",
-			titleStyle.Render(" VEIL SECURITY WARNING "),
+			"\nConnecting to %s (%s.onion)...\n"+
+				"Performing key handshake...\n\n"+
+				"%s\n"+
+				"This could mean %s reinstalled Veil or lost their key —\n"+
+				"or someone else is impersonating their onion address.\n\n"+
+				"New NATO Code:  %s\n"+
+				"Fingerprint:    %s\n\n"+
+				"Proceed anyway? [y/N] (Session will be UNVERIFIED)",
 			name, m.peerAddress,
 			errorStyle.Render("⚠⚠⚠ WARNING: Peer identity does NOT match previously pinned key!"),
 			name,
 			promptStyle.Render(m.sasCode),
 			cmdStyle.Render(m.hexFingerprint),
 		)
-		return m.withVerboseDrawer("\n" + warningText)
+		return m.renderSessionBox("SECURITY WARNING", "[y/N] confirm  [F12] panic", warningText, alertBoxStyle)
 
 	case StateFatalError:
 		errView := fmt.Sprintf(
-			"\n  %s\n\n  %s\n\n  %s",
-			errorStyle.Render("VEIL ERROR"),
+			"\n%s\n\n%s\n\n%s",
+			errorStyle.Render("FATAL ERROR"),
 			m.fatalError,
 			infoStyle.Render("[Esc] Return to Main Menu"),
 		)
-		return m.withVerboseDrawer(errView)
+		return m.renderSessionBox("Error", "[Esc] menu", errView, alertBoxStyle)
 	}
 	return ""
 }
