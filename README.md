@@ -336,10 +336,18 @@ Veil is a work in progress, built as a hands-on way to learn Go alongside the pr
 - [x] Safe in-app `.onion` copy (`c` on host wait screen, `/copy`, `/copy peer` with Windows anti-history & anti-cloud clipboard flags)
 - [x] Canary mode (`~/.veil/canary.sha256` TOFU pinning, `--canary-verify`, `--canary-update`, and extracted `tor.exe` SHA-256 verification)
 
-**Planned:**
+**Active Refinements (Evolving):**
 
+- [ ] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `Ctrl+L` toggle)
+- [ ] Ongoing manual-testing UX & TUI polish
+
+**Horizon — Road to `v1.0.0` (Unscheduled, Subject to Change):**
+
+- [ ] Independent third-party security audit
 - [ ] Cross-platform builds — Linux, macOS, Android (Termux)
-- [ ] Independent security audit
+- [ ] `v1.0.0` public release & backwards-compatibility lock
+
+*Phases 1–4 are complete as of `v1.0.0-Alpha.4`. Upcoming refinements and pre-1.0 gates are intentionally unnumbered and subject to change as Veil evolves.*
 
 ---
 

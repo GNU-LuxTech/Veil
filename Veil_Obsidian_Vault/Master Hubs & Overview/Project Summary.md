@@ -205,11 +205,18 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [x] Anti cold boot attack `/panic` command RAM wipe (`F12` global hotkey, Windows clipboard + unpinned `Win+V` history wipe, safe `.onion` copy flags, full `~/.veil/` + Tor artifact `/panic --shred`; best-effort under Go GC) *(completed `2026-12-26`, M4 + manual-test polish, `[P4.6]`)*
 - [x] Directional HKDF-SHA256 session keys & traffic padding (`512B` / `32 KiB` + jitter `MsgTypeDummy` cover frames) *(completed `2026-12-26`, M3, `[P4.5]`)*
 - [x] Canary mode (detect if binary or extracted `tor.exe` has been tampered) *(completed `2026-12-26`, M4, `[P4.6]`)*
-- [ ] External security audit
 
-### Phase 5 — Last Touches
-- [ ] Multi-platform builds (Linux, macOS, Windows, Android via Termux)
-- [ ] Source-available / GPLv3 public release
+> [!note] Unnumbered Future Tracks
+> Phases 1–4 are complete as of `v1.0.0-Alpha.4`. Upcoming refinements and pre-`v1.0.0` release gates have no fixed phase number or schedule — they are subject to change as manual testing and development evolve.
+
+### Active — Refinements & Polish (Evolving)
+- [ ] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `Ctrl+L` toggle) *(GitHub `#26`, Milestone `#6`)*
+- [ ] Manual-testing UX/TUI polish & incremental hardening
+
+### Horizon — Road to `v1.0.0` (Unscheduled)
+- [ ] Independent third-party security audit *(GitHub `#23`, Milestone `#5`)*
+- [ ] Multi-platform builds (Linux, macOS, Windows, Android via Termux) *(GitHub `#24`, Milestone `#5`)*
+- [ ] `v1.0.0` public release & backwards-compatibility lock *(GitHub `#25`, Milestone `#5`)*
 
 *(Opt-in local session transcripts were deliberately dropped from the roadmap in `1c4e782` to preserve strict zero-persistence for messages.)*
 

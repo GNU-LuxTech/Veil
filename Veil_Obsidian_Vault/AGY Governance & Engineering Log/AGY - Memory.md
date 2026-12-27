@@ -35,7 +35,18 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 2 days · 11 entries
+> [!example]- **Week 4** · 3 days · 12 entries
+> > [!abstract]- `2026-12-27` · **1 entry**
+> > > [!note]- `02:25` — Realigned Roadmap to Layout A (Phases 1–4 Complete + Unnumbered Future Tracks)
+> > > - **Category:** Governance / Documentation / Roadmap
+> > > - **Summary:** Realigned GitHub (`GNU-LuxTech/Veil`), `Veil_Website`, root/vault `README.md`, and [[Project Summary]] to **Layout A**: closed Milestone `#4` (`Phase 4`) so Phases 1–4 are complete as of `v1.0.0-Alpha.4`, renamed Milestone `#5` to `Horizon — Road to v1.0.0` (holding `#23` Audit, `#24` Multi-platform, `#25` `v1.0.0`), created living Milestone `#6` (`Refinements & Polish`) with `#26` (Option 2 Split `-v` diagnostics drawer, added to Project `#6`), and updated the website roadmap grid to 3×2 (6 cards) with explicit unscheduled / subject-to-change phrasing.
+> > > - **Affected Notes / Files:**
+> > >   - GitHub `GNU-LuxTech/Veil` — Closed M`#4`, renamed M`#5`, created M`#6` & issue `#26` (added to Project v2 `#6`), moved `#23` to M`#5`, zero due dates.
+> > >   - `Veil_Website` — Updated `.roadmap-phases` to 3×2 (`style.css`), bumped `STYLE_VERSION = '3'`, updated 6 cards in `Website/index.html`, and rebuilt changelog HTML.
+> > >   - `README.md` & `Master Hubs & Overview/README.md` — Replaced `Planned` with `Active Refinements` and `Horizon — Road to v1.0.0`.
+> > >   - `Master Hubs & Overview/Project Summary.md` — Closed Phase 4, replaced Phase 5 with unnumbered Active/Horizon tracks.
+> > > - **Verification:** Verified GitHub milestones/issues, `build-changelog.mjs --check`, zero broken WikiLinks, and exact Week/Day counters.
+> > > - **Follow-Ups:** Commit & push both repos on approval, then implement `#26` (Split `-v` diagnostics drawer).
 > > [!abstract]- `2026-12-26` · **8 entries**
 > > > [!note]- `21:40` — Prepared `v1.0.0-Alpha.4` Release, `Veil_Website` Changelog & Vault Promotion
 > > > - **Category:** Release Engineering / Documentation / Governance
