@@ -93,12 +93,14 @@ func wipeModelMemory(m *uiModel) {
 	m.menuStatusMsg = ""
 	m.joinStatusMsg = ""
 	m.copyStatusMsg = ""
+	m.supportStatusMsg = ""
 	m.passphraseErr = ""
 	m.loadingMsg = ""
 	m.fatalError = ""
 
 	m.viewport.SetContent("")
 	m.licenseViewport.SetContent("")
+	m.supportViewport.SetContent("")
 	m.verboseViewport.SetContent("")
 	m.chatFocus = FocusInput
 	m.chatAutoTail = true

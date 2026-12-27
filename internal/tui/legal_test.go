@@ -30,9 +30,13 @@ func TestLicenseFootersAndMainMenuViewer(t *testing.T) {
 			t.Fatalf("StateMainMenu (burner=%v) missing License item or footer:\n%s", burner, menuView)
 		}
 
-		// Navigate to the last menu item ("License") and press Enter.
-		items := m.list.Items()
-		m.list.Select(len(items) - 1)
+		// Select the "License" menu item by title and press Enter.
+		for idx, item := range m.list.Items() {
+			if mi, ok := item.(menuItem); ok && mi == "License" {
+				m.list.Select(idx)
+				break
+			}
+		}
 		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 		m = updated.(uiModel)
 		if m.state != StateLicense {

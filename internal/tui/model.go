@@ -54,6 +54,7 @@ const (
 	StateChangePassphrase
 	StateKeyMismatchWarning
 	StateLicense
+	StateSupport
 )
 
 // ChatFocus tracks which framed container in StateChat currently owns keyboard input/scrolling.
@@ -194,11 +195,12 @@ type uiModel struct {
 	menuStatusMsg      string
 
 	// Flags & Configuration
-	burnerMode    bool
-	autoAccept    bool
-	quietMode     bool
-	copyStatusMsg string
-	nextState     AppState // State to transition to after splash screen finishes
+	burnerMode       bool
+	autoAccept       bool
+	quietMode        bool
+	copyStatusMsg    string
+	supportStatusMsg string
+	nextState        AppState // State to transition to after splash screen finishes
 
 	// File transfer state
 	pendingOffer    *protocol.FileOfferPayload
@@ -213,6 +215,7 @@ type uiModel struct {
 	textinput       textinput.Model
 	viewport        viewport.Model
 	licenseViewport viewport.Model
+	supportViewport viewport.Model
 	textarea        textarea.Model
 	loadingMsg   string
 	fatalError   string
@@ -236,7 +239,7 @@ func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
 	if !burner {
 		items = append(items, menuItem("Change Master Passphrase"))
 	}
-	items = append(items, menuItem("License"))
+	items = append(items, menuItem("License"), menuItem("Support Veil"))
 	l := list.New(items, list.NewDefaultDelegate(), 0, 0)
 	l.Title = "Veil — Ephemeral Encrypted Chat"
 	l.SetShowStatusBar(false)
@@ -281,6 +284,7 @@ func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
 
 	vp := viewport.New(80, 20)
 	lvp := viewport.New(76, 18)
+	svp := viewport.New(76, 18)
 	vvp := viewport.New(76, 6)
 
 	// Nickname Input (for saving contacts from Join screen)
@@ -308,6 +312,7 @@ func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
 		textarea:        ta,
 		viewport:        vp,
 		licenseViewport: lvp,
+		supportViewport: svp,
 		verboseViewport: vvp,
 		chatFocus:       FocusInput,
 		chatAutoTail:    true,

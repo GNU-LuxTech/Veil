@@ -136,6 +136,14 @@ func (m uiModel) View() string {
 			chatBoxStyle,
 		)
 
+	case StateSupport:
+		return m.renderSessionBox(
+			"Support Veil",
+			"[1-4] copy  [↑↓/PgUp/PgDn] scroll  [Esc/q] menu",
+			m.supportViewport.View(),
+			chatBoxStyle,
+		)
+
 	case StateInputAddress:
 		statusLine := ""
 		if m.joinStatusMsg != "" {

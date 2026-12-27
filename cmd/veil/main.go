@@ -46,6 +46,7 @@ func main() {
 	canaryUpdate := flag.Bool("canary-update", false, "Update ~/.veil/canary.sha256 pin after verifying an upgraded release")
 	licenseFlag := flag.Bool("license", false, "Display GNU GPLv3 license, redistribution conditions, and contact info")
 	warrantyFlag := flag.Bool("warranty", false, "Display GPLv3 Section 15-16 disclaimer of warranty and limitation of liability")
+	supportFlag := flag.Bool("support", false, "Display voluntary donation channels to support Veil development")
 
 	flag.Usage = func() {
 		banner := tui.TitleStyle.Render(" Veil — Ephemeral Encrypted P2P Messenger ")
@@ -65,11 +66,13 @@ func main() {
 		fmt.Println("  -v                     Open split diagnostics drawer on launch (RAM-only; Ctrl+L hides/shows)")
 		fmt.Println("  --license              Show GNU GPLv3 license, redistribution terms & contact info")
 		fmt.Println("  --warranty             Show GPLv3 disclaimer of warranty & limitation of liability")
+		fmt.Println("  --support              Show voluntary donation options (GitHub Sponsors, XMR, BTC, Lightning)")
 		fmt.Println("  --help, -h             Show this help menu")
 		fmt.Println()
 		fmt.Println(tui.InfoStyle.Render("IN-CHAT COMMANDS:"))
 		fmt.Println("  /help                  Show in-session help menu")
 		fmt.Println("  /license               Display GPLv3 copyright, redistribution & NO WARRANTY notice")
+		fmt.Println("  /support               Display voluntary support & donation channels locally")
 		fmt.Println("  /sas, /verify          Display NATO SAS verification code & fingerprint")
 		fmt.Println("  /verbose on | off      Turn live diagnostics drawer on or off (Ctrl+L hides/shows; Tab scrolls)")
 		fmt.Println("  /circuit [all]         Print active Tor circuit hops (use 'all' for every built circuit)")
@@ -93,6 +96,10 @@ func main() {
 	}
 	if *warrantyFlag {
 		fmt.Println(tui.WarrantyNotice())
+		os.Exit(0)
+	}
+	if *supportFlag {
+		fmt.Println(tui.SupportFullNotice())
 		os.Exit(0)
 	}
 

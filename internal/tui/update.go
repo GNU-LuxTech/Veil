@@ -71,6 +71,9 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.state == StateLicense {
 			m.syncLicenseViewport()
 		}
+		if m.state == StateSupport {
+			m.syncSupportViewport()
+		}
 	}
 
 	// State-machine updates
@@ -326,6 +329,14 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.recalcLayout()
 					m.syncLicenseViewport()
 					m.licenseViewport.GotoTop()
+					return m, nil
+				} else if ok && i == "Support Veil" {
+					m.menuStatusMsg = ""
+					m.supportStatusMsg = ""
+					m.state = StateSupport
+					m.recalcLayout()
+					m.syncSupportViewport()
+					m.supportViewport.GotoTop()
 					return m, nil
 				}
 			}
@@ -736,6 +747,70 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				case "j":
 					m.licenseViewport.LineDown(1)
+					return m, nil
+				}
+			}
+		}
+		return m, nil
+
+	// ── SUPPORT VEIL VIEWER ─────────────────────────────────────────────────────
+	case StateSupport:
+		if keyMsg, ok := msg.(tea.KeyMsg); ok {
+			switch keyMsg.Type {
+			case tea.KeyEsc, tea.KeyEnter:
+				m.supportStatusMsg = ""
+				m.state = StateMainMenu
+				return m, nil
+			case tea.KeyUp:
+				m.supportViewport.LineUp(1)
+				return m, nil
+			case tea.KeyDown:
+				m.supportViewport.LineDown(1)
+				return m, nil
+			case tea.KeyPgUp:
+				m.supportViewport.HalfViewUp()
+				return m, nil
+			case tea.KeyPgDown:
+				m.supportViewport.HalfViewDown()
+				return m, nil
+			case tea.KeyHome:
+				m.supportViewport.GotoTop()
+				return m, nil
+			case tea.KeyEnd:
+				m.supportViewport.GotoBottom()
+				return m, nil
+			default:
+				copyTarget := func(label, value string) {
+					if err := copyClipboardFunc(value); err != nil {
+						m.supportStatusMsg = ErrorStyle.Render("Clipboard copy failed: " + err.Error())
+					} else {
+						m.supportStatusMsg = cmdStyle.Render("✓ Copied " + label + " safely (Win+V & Cloud Clipboard excluded).")
+					}
+					m.syncSupportViewport()
+					m.supportViewport.GotoTop()
+				}
+				switch keyMsg.String() {
+				case "q", "Q":
+					m.supportStatusMsg = ""
+					m.state = StateMainMenu
+					return m, nil
+				case "k":
+					m.supportViewport.LineUp(1)
+					return m, nil
+				case "j":
+					m.supportViewport.LineDown(1)
+					return m, nil
+				case "1":
+					copyTarget("GitHub Sponsors URL", GitHubSponsorsURL)
+					return m, nil
+				case "2":
+					copyTarget("Monero (XMR) address", MoneroAddress)
+					return m, nil
+				case "3":
+					copyTarget("Bitcoin (BTC) address", BitcoinAddress)
+					return m, nil
+				case "4":
+					copyTarget("Bitcoin Lightning address", LightningAddress)
 					return m, nil
 				}
 			}

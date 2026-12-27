@@ -278,6 +278,7 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 		helpText := "Available Chat Commands:\n" +
 			"  /help              Show this help message\n" +
 			"  /license           Display GNU GPLv3 copyright, redistribution & NO WARRANTY notice\n" +
+			"  /support           Display voluntary support & donation channels locally\n" +
 			"  /sas               Display NATO Short Authentication String (SAS)\n" +
 			"  /verify            Display NATO SAS & fingerprint verification instructions\n" +
 			"  /verbose on | off  Turn live diagnostics drawer on or off (Ctrl+L hides/shows; Tab scrolls)\n" +
@@ -298,6 +299,12 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 
 	if content == "/license" {
 		m.appendSystem(LicenseChatNotice())
+		m.refreshChatViewport()
+		return true, tiCmd
+	}
+
+	if content == "/support" {
+		m.appendSystem(SupportChatNotice())
 		m.refreshChatViewport()
 		return true, tiCmd
 	}

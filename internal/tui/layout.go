@@ -179,6 +179,8 @@ func (m *uiModel) recalcLayout() {
 	m.viewport.Height = max(2, chatOuterH-4)
 	m.licenseViewport.Width = innerW
 	m.licenseViewport.Height = max(2, h-4)
+	m.supportViewport.Width = innerW
+	m.supportViewport.Height = max(2, h-4)
 	m.textarea.SetWidth(innerW)
 
 	if drawerOuterH > 0 {
@@ -201,6 +203,20 @@ func (m *uiModel) syncLicenseViewport() {
 	}
 	wrapped := lipgloss.NewStyle().Width(wrapW).Render(LicenseFullNotice())
 	m.licenseViewport.SetContent(wrapped)
+}
+
+// syncSupportViewport soft-wraps the support notice (plus optional copy feedback) to m.supportViewport.Width.
+func (m *uiModel) syncSupportViewport() {
+	wrapW := m.supportViewport.Width
+	if wrapW < 20 {
+		wrapW = 76
+	}
+	body := SupportFullNotice()
+	if m.supportStatusMsg != "" {
+		body = m.supportStatusMsg + "\n\n" + body
+	}
+	wrapped := lipgloss.NewStyle().Width(wrapW).Render(body)
+	m.supportViewport.SetContent(wrapped)
 }
 
 // syncVerboseViewport pulls the latest RAM ring buffer and cover counters into verboseViewport.
