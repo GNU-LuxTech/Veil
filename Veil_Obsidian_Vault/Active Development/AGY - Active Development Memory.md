@@ -42,8 +42,21 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 3 days · 23 entries
-> > [!abstract]- `2026-12-28` · **9 entries**
+> [!example]- **Week 4** · 3 days · 24 entries
+> > [!abstract]- `2026-12-28` · **10 entries**
+> > > [!note]- `21:08` — Added Centered Responsive Chat Welcome Banner, Centered Session Status Lines & Host SAS Parity
+> > > - **Category:** Polish / UX / TUI
+> > > - **Summary:** Added a centered session welcome banner (`showChatBanner`, `chatBannerLines`, `appendBannerLine`, `renderChatWelcomeBanner`) rendered dynamically at the top of newly opened 1:1 chats and group rooms: displays the Veil Purple ASCII mark, subtitle, quiet mission-first GPLv3 + future-audit `/support` note, a wider `74`-col centered divider, and all opening session status lines (connection notice, NATO SAS/fingerprint, room address/moderation hints) centered directly underneath. Added NATO SAS / `VERIFIED` parity on manual Host `y` acceptance (`StatePrompt`), compact 2-line fallback on cramped `80×24` + `-v` terminals, `--quiet` suppression of the ASCII/support art while preserving opening status lines, and full scrub on `/clear`, `/exit`, and `/panic`.
+> > > - **Affected Files:**
+> > >   - `internal/tui/model.go`, `view.go`, `layout.go`, `update.go`, `room.go`, `chat.go`, `panic.go` — Added `showChatBanner`/`chatBannerLines`, `appendBannerLine()`, centered `renderChatWelcomeBanner()`, Host `StatePrompt` SAS/verified parity, and cleanup hooks across `/clear`, `/exit`, and `/panic`.
+> > >   - `internal/tui/tui_layout_test.go` — Added `TestCenteredChatWelcomeBannerResponsiveQuietAndClear` asserting centered logo + centered status lines, tight `80×24` fallback, `--quiet` status preservation, and `/clear` dismissal.
+> > >   - `Veil_Obsidian_Vault/Core Technical Specifications/TUI Architecture & Engineering Decisions.md` — Synced `StateChat` description.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test ./...` — Passed across all 10 internal packages including `TestCenteredChatWelcomeBannerResponsiveQuietAndClear`.
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux `amd64` cross-compile — Both passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** TUI visual polish only; cryptography, Tor routing, and experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Live-check centered welcome banner & Host/Caller SAS parity in `.\veil.exe`, then commit locally or push on Mattia's approval.
 > > > [!note]- `20:54` — Added Chat Command Block Spacing & Clean `/exit` + `Esc` Return to Main Menu
 > > > - **Category:** Polish / UX / TUI
 > > > - **Summary:** Fixed cramped back-to-back multi-line slash command output in the Chat Box (`/help`, `/license`, `/support`, `/feedback`, `/who`, `/circuit`) by adding `appendSystemBlock()` with crisp first-line headers and single blank-line padding above/below (never double-blanking consecutive blocks while keeping normal chat messages compact). Also added clean session teardown back to `StateMainMenu` via `/exit` from 1:1 chats and group rooms plus `Esc` cancel from `StateLoading` (safely closing/discarding any late async startup handles and restoring the unlocked vault identity).

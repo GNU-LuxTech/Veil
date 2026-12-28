@@ -92,6 +92,11 @@ func wipeModelMemory(m *uiModel) {
 		m.messages[i] = ""
 	}
 	m.messages = nil
+	for i := range m.chatBannerLines {
+		m.chatBannerLines[i] = ""
+	}
+	m.chatBannerLines = nil
+	m.showChatBanner = false
 	for k := range m.contacts {
 		m.contacts[k] = vault.Contact{}
 		delete(m.contacts, k)

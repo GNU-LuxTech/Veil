@@ -96,11 +96,11 @@ func (m *uiModel) startHostedRoom() tea.Cmd {
 	if hub.HasPasscode() {
 		passNote = "passcode protected (AEAD knock)"
 	}
-	m.appendSystem(cmdStyle.Render(fmt.Sprintf("✓ Ephemeral Group Room LIVE (1/%d · %s)", hub.MaxPeers(), passNote)))
-	m.appendSystem("Room address: " + roomAddr + "  (run /copy to copy safely)")
-	m.appendSystem("Moderation: /who · /admit <peer|all> · /deny <peer> · /kick <peer> · /lock · /sas <peer>")
+	m.appendBannerLine(cmdStyle.Render(fmt.Sprintf("✓ Ephemeral Group Room LIVE (1/%d · %s)", hub.MaxPeers(), passNote)))
+	m.appendBannerLine("Room address: " + roomAddr + "  (run /copy to copy safely)")
+	m.appendBannerLine("Moderation: /who · /admit <peer|all> · /deny <peer> · /kick <peer> · /lock · /sas <peer>")
 	if m.autoAccept {
-		m.appendSystem(InfoStyle.Render("Auto-accept active: saved contacts without key mismatches join automatically."))
+		m.appendBannerLine(InfoStyle.Render("Auto-accept active: saved contacts without key mismatches join automatically."))
 	}
 	m.refreshChatViewport()
 	diag.Info("ephemeral group room live at %s (max=%d, passcode=%v)", roomAddr, hub.MaxPeers(), hub.HasPasscode())
@@ -241,14 +241,14 @@ func (m *uiModel) handleRoomJoined(msg roomJoinedMsg) tea.Cmd {
 	if m.peerNick != "" {
 		hostLabel = m.peerNick + " (" + hostLabel + ")"
 	}
-	m.appendSystem(cmdStyle.Render(fmt.Sprintf("✓ Joined Ephemeral Group Room (%d/%d) hosted by %s",
+	m.appendBannerLine(cmdStyle.Render(fmt.Sprintf("✓ Joined Ephemeral Group Room (%d/%d) hosted by %s",
 		len(m.roomRoster), m.roomClient.MaxPeers(), hostLabel)))
 	if m.peerVerified {
-		m.appendSystem(cmdStyle.Render("✓ Host identity: VERIFIED (pinned key matches)"))
+		m.appendBannerLine(cmdStyle.Render("✓ Host identity: VERIFIED (pinned key matches)"))
 	} else {
-		m.appendSystem(fmt.Sprintf("Host NATO SAS: %s | Fingerprint: %s  (/sas to verify)", m.roomHostSASCode, m.roomHostHexFP))
+		m.appendBannerLine(fmt.Sprintf("Host NATO SAS: %s | Fingerprint: %s  (/sas to verify)", m.roomHostSASCode, m.roomHostHexFP))
 	}
-	m.appendSystem("Commands: /who · /sas [member] · /add <member> <nick> · /copy · /clear · /help")
+	m.appendBannerLine("Commands: /who · /sas [member] · /add <member> <nick> · /copy · /clear · /help")
 
 	// Surface any TOFU key mismatches for fellow guests right on join.
 	myPub := m.myIdentity.Public().(ed25519.PublicKey)

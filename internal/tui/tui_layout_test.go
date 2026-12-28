@@ -493,3 +493,87 @@ func TestLeaveSessionToMainMenuFromChatRoomAndLoading(t *testing.T) {
 		t.Fatalf("expected late onionCreatedMsg after Esc cancel to be ignored, got state=%v", m.state)
 	}
 }
+
+func TestCenteredChatWelcomeBannerResponsiveQuietAndClear(t *testing.T) {
+	// 1. Standard/wide terminal: shows full centered ASCII Veil logo + quiet /support note + centered status lines.
+	m := initialModel(map[string]vault.Contact{}, false)
+	m.peerAddress = "aliceonionaddr"
+	m.enterChatReset()
+	m.appendBannerLine("E2EE session established with PEER. Type /add <name> to save this contact.")
+	m.appendBannerLine("NATO SAS Code: ALPHA - BRAVO - 7 - DELTA | Fingerprint: 1122-3344-5566-7788")
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 34})
+	m = updated.(uiModel)
+
+	wideView := m.View()
+	if rows := strings.Count(wideView, "\n") + 1; rows != 34 {
+		t.Fatalf("wide chat welcome banner rendered %d rows, want exact 34", rows)
+	}
+	for _, want := range []string{"██╗   ██╗", "Ephemeral • Encrypted • Untraced", "/support", "future security audit", "E2EE session established", "NATO SAS Code: ALPHA"} {
+		if !strings.Contains(wideView, want) {
+			t.Fatalf("wide chat welcome banner missing %q:\n%s", want, wideView)
+		}
+	}
+	// Verify BOTH the ASCII logo AND the opening session status lines are centered away from column 1.
+	logoCol, statusCol, sasCol := -1, -1, -1
+	for _, line := range strings.Split(wideView, "\n") {
+		if logoCol < 0 {
+			if idx := strings.Index(line, "██╗   ██╗"); idx >= 0 {
+				logoCol = idx
+			}
+		}
+		if statusCol < 0 {
+			if idx := strings.Index(line, "E2EE session established"); idx >= 0 {
+				statusCol = idx
+			}
+		}
+		if sasCol < 0 {
+			if idx := strings.Index(line, "NATO SAS Code:"); idx >= 0 {
+				sasCol = idx
+			}
+		}
+	}
+	if logoCol < 20 || statusCol < 15 || sasCol < 15 {
+		t.Fatalf("expected centered logo & status lines on 120-col terminal, got offsets logo=%d status=%d sas=%d",
+			logoCol, statusCol, sasCol)
+	}
+
+	// 2. Cramped 80x24 with -v Diagnostics Drawer open: degrades to compact banner so status stays visible.
+	m.showVerboseDrawer = true
+	updated, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = updated.(uiModel)
+	tightView := m.View()
+	if rows := strings.Count(tightView, "\n") + 1; rows != 24 {
+		t.Fatalf("tight 80x24 chat banner rendered %d rows, want exact 24", rows)
+	}
+	if strings.Contains(tightView, "██╗   ██╗") {
+		t.Fatalf("expected compact fallback (no 6-line ASCII logo) on tight 80x24 + -v drawer")
+	}
+	if !strings.Contains(tightView, "/support") || !strings.Contains(tightView, "E2EE session established") {
+		t.Fatalf("tight 80x24 banner missing compact /support note or session status:\n%s", tightView)
+	}
+
+	// 3. /clear dismisses both banner and opening status lines completely.
+	m.textarea.SetValue("/clear")
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(uiModel)
+	if m.showChatBanner || len(m.chatBannerLines) != 0 || strings.Contains(m.View(), "Ephemeral • Encrypted • Untraced") {
+		t.Fatalf("expected /clear to dismiss chat welcome banner and opening status lines")
+	}
+
+	// 4. --quiet suppresses ASCII logo/support banner while still preserving opening status lines.
+	qm := initialModel(map[string]vault.Contact{}, false)
+	qm.quietMode = true
+	qm.peerAddress = "aliceonionaddr"
+	qm.enterChatReset()
+	qm.appendBannerLine("Connected to aliceonionaddr.onion")
+	qm.appendBannerLine("NATO SAS Code: ALPHA - BRAVO - 7 - DELTA | Fingerprint: 1122-3344-5566-7788")
+	updated, _ = qm.Update(tea.WindowSizeMsg{Width: 120, Height: 34})
+	qm = updated.(uiModel)
+	quietView := qm.View()
+	if qm.showChatBanner || strings.Contains(quietView, "██╗   ██╗") {
+		t.Fatalf("expected --quiet to suppress ASCII logo banner")
+	}
+	if !strings.Contains(quietView, "Connected to aliceonionaddr.onion") || !strings.Contains(quietView, "NATO SAS Code:") {
+		t.Fatalf("expected --quiet to preserve opening connection/SAS status lines:\n%s", quietView)
+	}
+}

@@ -18,6 +18,8 @@ func (m *uiModel) enterChatReset() {
 	m.state = StateChat
 	m.chatFocus = FocusInput
 	m.chatAutoTail = true
+	m.showChatBanner = !m.quietMode
+	m.chatBannerLines = nil
 	m.textarea.Focus()
 	m.recalcLayout()
 }
@@ -58,6 +60,63 @@ func (m *uiModel) cycleChatFocus(forward bool) tea.Cmd {
 	return m.setChatFocus(order[idx])
 }
 
+// renderChatWelcomeBanner renders a centered, responsive Veil opening header with a quiet
+// mission-first /support notice and centered session status lines at the top of a newly opened
+// 1:1 chat or group room. It re-centers dynamically on resize, scrolls away naturally as chat
+// progresses, and clears on /clear.
+func renderChatWelcomeBanner(wrapW, viewH int, statusLines []string) string {
+	centerLine := func(s string) string {
+		return lipgloss.NewStyle().Width(wrapW).Align(lipgloss.Center).Render(s)
+	}
+	divW := min(74, max(20, wrapW-8))
+	divider := centerLine(dividerStyle.Render(strings.Repeat("─", divW)))
+
+	var lines []string
+	if viewH >= 14 && wrapW >= 40 {
+		logo := lipgloss.PlaceHorizontal(wrapW, lipgloss.Center, splashLogoStyle.Render(splashLogoASCII))
+		subtitle := centerLine(splashSubtitleStyle.Render("Ephemeral • Encrypted • Untraced  ·  RAM-only session (zero disk logs)"))
+		support1 := centerLine(InfoStyle.Render("Free & open-source forever (GPLv3), built independently with zero tracking."))
+		support2 := centerLine(
+			InfoStyle.Render("Enjoying Veil? Type ") +
+				cmdStyle.Render("/support") +
+				InfoStyle.Render(" to help fund development & a future security audit."),
+		)
+		lines = []string{
+			"",
+			logo,
+			subtitle,
+			"",
+			support1,
+			support2,
+			"",
+			divider,
+		}
+	} else {
+		// Compact fallback for tight terminals (e.g. 80x24 with -v Diagnostics Drawer open)
+		// so the initial session status / room address remains immediately visible.
+		compactHead := centerLine(TitleStyle.Render("Veil") + "  " + splashSubtitleStyle.Render("Ephemeral • Encrypted • Untraced"))
+		compactSupport := centerLine(
+			InfoStyle.Render("Free & open-source (GPLv3) · Type ") +
+				cmdStyle.Render("/support") +
+				InfoStyle.Render(" to back independent dev & audit"),
+		)
+		lines = []string{
+			compactHead,
+			compactSupport,
+			divider,
+		}
+	}
+
+	if len(statusLines) > 0 {
+		lines = append(lines, "")
+		for _, sl := range statusLines {
+			lines = append(lines, centerLine(sl))
+		}
+	}
+	lines = append(lines, "")
+	return strings.Join(lines, "\n")
+}
+
 // refreshChatViewport soft-wraps all chat messages to m.viewport.Width so long lines never
 // clip the Chat Box border, and auto-tails only when m.chatAutoTail is active.
 func (m *uiModel) refreshChatViewport() {
@@ -65,16 +124,24 @@ func (m *uiModel) refreshChatViewport() {
 	if wrapW < 20 {
 		wrapW = 76
 	}
-	if len(m.messages) == 0 {
+	if !m.showChatBanner && len(m.chatBannerLines) == 0 && len(m.messages) == 0 {
 		m.viewport.SetContent("")
 		return
 	}
 	wrapStyle := lipgloss.NewStyle().Width(wrapW)
-	rendered := make([]string, len(m.messages))
-	for i, msg := range m.messages {
-		rendered[i] = wrapStyle.Render(msg)
+	parts := make([]string, 0, len(m.messages)+len(m.chatBannerLines)+1)
+	if m.showChatBanner {
+		parts = append(parts, renderChatWelcomeBanner(wrapW, m.viewport.Height, m.chatBannerLines))
+	} else if len(m.chatBannerLines) > 0 {
+		// --quiet mode: suppress ASCII logo/support banner while preserving opening status lines.
+		for _, sl := range m.chatBannerLines {
+			parts = append(parts, wrapStyle.Render(sl))
+		}
 	}
-	m.viewport.SetContent(strings.Join(rendered, "\n"))
+	for _, msg := range m.messages {
+		parts = append(parts, wrapStyle.Render(msg))
+	}
+	m.viewport.SetContent(strings.Join(parts, "\n"))
 	if m.chatAutoTail {
 		m.viewport.GotoBottom()
 	}

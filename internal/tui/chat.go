@@ -361,6 +361,11 @@ func (m *uiModel) clearChatMessages() {
 		m.messages[i] = ""
 	}
 	m.messages = nil
+	for i := range m.chatBannerLines {
+		m.chatBannerLines[i] = ""
+	}
+	m.chatBannerLines = nil
+	m.showChatBanner = false
 	if m.activeTransfer != nil {
 		pLine := renderProgressBar(
 			m.activeTransfer.Transferred,

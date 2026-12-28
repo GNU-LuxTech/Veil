@@ -117,6 +117,16 @@ func (m *uiModel) appendSystem(msg string) {
 	m.messages = append(m.messages, InfoStyle.Render(msg))
 }
 
+// appendBannerLine appends an opening session status line (connection notice, NATO SAS,
+// room address/commands) rendered centered directly beneath the Chat Box welcome divider.
+func (m *uiModel) appendBannerLine(msg string) {
+	if strings.Contains(msg, "\x1b[") {
+		m.chatBannerLines = append(m.chatBannerLines, msg)
+		return
+	}
+	m.chatBannerLines = append(m.chatBannerLines, InfoStyle.Render(msg))
+}
+
 // appendSystemBlock appends a multi-line command/info output block (/help, /license,
 // /support, /feedback, /who, /circuit) with clean 1-line breathing room above and below
 // (never double-blanking consecutive blocks) and a crisp header line so back-to-back

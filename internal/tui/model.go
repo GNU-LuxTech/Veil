@@ -302,6 +302,8 @@ type uiModel struct {
 
 	// Diagnostics Drawer (-v / Ctrl+L) & 3-Box Focus
 	showVerboseDrawer bool
+	showChatBanner    bool
+	chatBannerLines   []string
 	chatFocus         ChatFocus
 	chatAutoTail      bool
 	verboseAutoTail   bool

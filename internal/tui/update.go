@@ -79,6 +79,11 @@ func (m *uiModel) leaveSessionToMainMenu(statusMsg string) {
 		m.messages[i] = ""
 	}
 	m.messages = nil
+	for i := range m.chatBannerLines {
+		m.chatBannerLines[i] = ""
+	}
+	m.chatBannerLines = nil
+	m.showChatBanner = false
 	m.viewport.SetContent("")
 	m.textarea.Reset()
 	m.textarea.Blur()
@@ -986,11 +991,11 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				m.enterChatReset()
-				m.appendSystem(fmt.Sprintf("Auto-accepted connection from %s (%s.onion)", m.peerNick, m.peerAddress))
+				m.appendBannerLine(fmt.Sprintf("Auto-accepted connection from %s (%s.onion)", m.peerNick, m.peerAddress))
 				if m.peerVerified {
-					m.appendSystem(cmdStyle.Render("✓ Peer identity: VERIFIED"))
+					m.appendBannerLine(cmdStyle.Render("✓ Peer identity: VERIFIED"))
 				} else {
-					m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
+					m.appendBannerLine(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
 				}
 				m.refreshChatViewport()
 				if m.sess != nil {
@@ -1034,11 +1039,11 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 			m.enterChatReset()
-			m.appendSystem("Connected to " + m.peerAddress + ".onion")
+			m.appendBannerLine("Connected to " + m.peerAddress + ".onion")
 			if m.peerVerified {
-				m.appendSystem(cmdStyle.Render("✓ Session established. Peer identity: VERIFIED"))
+				m.appendBannerLine(cmdStyle.Render("✓ Session established. Peer identity: VERIFIED"))
 			} else {
-				m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
+				m.appendBannerLine(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
 			}
 			m.refreshChatViewport()
 			if m.sess != nil {
@@ -1077,7 +1082,12 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.messages = []string{}
 				m.enterChatReset()
-				m.appendSystem("E2EE session established with " + m.peerDisplayName() + ". Type /add <name> to save this contact.")
+				m.appendBannerLine("E2EE session established with " + m.peerDisplayName() + ". Type /add <name> to save this contact.")
+				if m.peerVerified {
+					m.appendBannerLine(cmdStyle.Render("✓ Peer identity: VERIFIED"))
+				} else {
+					m.appendBannerLine(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
+				}
 				m.refreshChatViewport()
 				diag.Info("incoming connection accepted → session active")
 				if m.sess != nil {
@@ -1144,8 +1154,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.peerVerified = false
 				m.enterChatReset()
 				diag.Warn("user proceeded UNVERIFIED after key mismatch warning")
-				m.appendSystem(ErrorStyle.Render("⚠ CONTINUED UNVERIFIED AFTER KEY MISMATCH WARNING!"))
-				m.appendSystem(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
+				m.appendBannerLine(ErrorStyle.Render("⚠ CONTINUED UNVERIFIED AFTER KEY MISMATCH WARNING!"))
+				m.appendBannerLine(fmt.Sprintf("NATO SAS Code: %s | Fingerprint: %s", m.sasCode, m.hexFingerprint))
 				m.refreshChatViewport()
 				if m.sess != nil {
 					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
