@@ -297,6 +297,7 @@ type uiModel struct {
 	loadingMsg   string
 	fatalError   string
 	messages     []string
+	msgMeta      []chatBoxMeta
 	windowWidth  int
 	windowHeight int
 

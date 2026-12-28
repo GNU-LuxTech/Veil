@@ -182,12 +182,12 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if sendErr != nil {
 					m.appendSystem("Failed to send room message: " + sendErr.Error())
 				} else {
-					m.messages = append(m.messages, myMsgStyle.Render("YOU: ")+content)
+					m.appendChatMessage("YOU", content, true, false, "")
 				}
 			} else if err := m.sess.SendFrame(protocol.MsgTypeChat, []byte(content)); err != nil {
 				m.appendSystem("Failed to send message: " + err.Error())
 			} else {
-				m.messages = append(m.messages, myMsgStyle.Render("YOU: ")+content)
+				m.appendChatMessage("YOU", content, true, false, "")
 			}
 			m.refreshChatViewport()
 		}
@@ -230,18 +230,14 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.activeTransfer = nil
 			} else {
 				m.activeTransfer.Transferred = msg.transferred
-				pLine := renderProgressBar(msg.transferred, msg.total, m.activeTransfer.StartTime, true)
+				pLine := renderProgressBar(m.activeTransfer.FileName, msg.transferred, msg.total, m.activeTransfer.StartTime, true, m.chatContentWidth())
 				if m.activeTransfer.ProgressMsgIdx >= 0 && m.activeTransfer.ProgressMsgIdx < len(m.messages) {
-					m.messages[m.activeTransfer.ProgressMsgIdx] = pLine
+					m.setMessageEntry(m.activeTransfer.ProgressMsgIdx, pLine, chatBoxMeta{kind: chatBoxPlain})
 				}
 				if msg.done {
 					diag.Info("file upload complete: %q (%s, fixed 32 KiB AEAD chunks)", m.activeTransfer.FileName, formatSize(msg.total))
 					doneLine := cmdStyle.Render(fmt.Sprintf("✓ File transfer complete: \"%s\" sent successfully.", m.activeTransfer.FileName))
-					if m.activeTransfer.ProgressMsgIdx >= 0 && m.activeTransfer.ProgressMsgIdx < len(m.messages) {
-						m.messages[m.activeTransfer.ProgressMsgIdx] = doneLine
-					} else {
-						m.messages = append(m.messages, doneLine)
-					}
+					m.setMessageEntry(m.activeTransfer.ProgressMsgIdx, doneLine, systemMetaFor(doneLine, chatBoxSystem))
 					m.activeTransfer = nil
 				} else {
 					m.refreshChatViewport()
@@ -276,8 +272,8 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 						}
 						m.sess.SendFrame(protocol.MsgTypeFileResponse, []byte{0x01})
 						m.appendSystem(cmdStyle.Render(fmt.Sprintf("Auto-accepted file \"%s\". Receiving...", safeName)))
-						progressLine := renderProgressBar(0, msg.fileOffer.Size, time.Now(), false)
-						m.messages = append(m.messages, progressLine)
+						progressLine := renderProgressBar(safeName, 0, msg.fileOffer.Size, time.Now(), false, m.chatContentWidth())
+						m.appendMessageEntry(progressLine, chatBoxMeta{kind: chatBoxPlain})
 						m.activeTransfer.ProgressMsgIdx = len(m.messages) - 1
 					} else {
 						m.appendSystem("Error creating file: " + err.Error())
@@ -300,8 +296,8 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 							IsSending:   true,
 						}
 						m.appendSystem(cmdStyle.Render(fmt.Sprintf("Peer accepted \"%s\". Starting upload...", m.activeTransfer.FileName)))
-						pLine := renderProgressBar(0, info.Size(), time.Now(), true)
-						m.messages = append(m.messages, pLine)
+						pLine := renderProgressBar(m.activeTransfer.FileName, 0, info.Size(), time.Now(), true, m.chatContentWidth())
+						m.appendMessageEntry(pLine, chatBoxMeta{kind: chatBoxPlain})
 						m.activeTransfer.ProgressMsgIdx = len(m.messages) - 1
 						m.progressSub = make(chan fileProgressMsg, 100)
 						sendCmd := sendFileChunksCmd(m.sess, m.sendingFilePath, m.progressSub)
@@ -322,20 +318,16 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.activeTransfer = nil
 				} else {
 					m.activeTransfer.Transferred += int64(n)
-					pLine := renderProgressBar(m.activeTransfer.Transferred, m.activeTransfer.TotalSize, m.activeTransfer.StartTime, false)
+					pLine := renderProgressBar(m.activeTransfer.FileName, m.activeTransfer.Transferred, m.activeTransfer.TotalSize, m.activeTransfer.StartTime, false, m.chatContentWidth())
 					if m.activeTransfer.ProgressMsgIdx >= 0 && m.activeTransfer.ProgressMsgIdx < len(m.messages) {
-						m.messages[m.activeTransfer.ProgressMsgIdx] = pLine
+						m.setMessageEntry(m.activeTransfer.ProgressMsgIdx, pLine, chatBoxMeta{kind: chatBoxPlain})
 					}
 					if m.activeTransfer.Transferred >= m.activeTransfer.TotalSize {
 						destPath := m.activeTransfer.OutputFile.Name()
 						m.activeTransfer.OutputFile.Close()
 						diag.Info("file download complete: %q (%s, fixed 32 KiB AEAD chunks)", m.activeTransfer.FileName, formatSize(m.activeTransfer.TotalSize))
 						doneLine := cmdStyle.Render(fmt.Sprintf("✓ File received: \"%s\" saved to %s", m.activeTransfer.FileName, destPath))
-						if m.activeTransfer.ProgressMsgIdx >= 0 && m.activeTransfer.ProgressMsgIdx < len(m.messages) {
-							m.messages[m.activeTransfer.ProgressMsgIdx] = doneLine
-						} else {
-							m.messages = append(m.messages, doneLine)
-						}
+						m.setMessageEntry(m.activeTransfer.ProgressMsgIdx, doneLine, systemMetaFor(doneLine, chatBoxSystem))
 						m.activeTransfer = nil
 					}
 				}
@@ -343,7 +335,7 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if msg.system {
 			m.appendSystem(msg.content)
 		} else {
-			m.messages = append(m.messages, peerMsgStyle.Render(m.peerDisplayName()+": ")+msg.content)
+			m.appendChatMessage(m.peerDisplayName(), msg.content, false, m.keyMismatchDetected, "")
 		}
 		m.refreshChatViewport()
 		if !msg.dropped {
@@ -361,6 +353,7 @@ func (m *uiModel) clearChatMessages() {
 		m.messages[i] = ""
 	}
 	m.messages = nil
+	m.msgMeta = nil
 	for i := range m.chatBannerLines {
 		m.chatBannerLines[i] = ""
 	}
@@ -368,12 +361,15 @@ func (m *uiModel) clearChatMessages() {
 	m.showChatBanner = false
 	if m.activeTransfer != nil {
 		pLine := renderProgressBar(
+			m.activeTransfer.FileName,
 			m.activeTransfer.Transferred,
 			m.activeTransfer.TotalSize,
 			m.activeTransfer.StartTime,
 			m.activeTransfer.IsSending,
+			m.chatContentWidth(),
 		)
 		m.messages = []string{pLine}
+		m.msgMeta = []chatBoxMeta{{kind: chatBoxPlain}}
 		m.activeTransfer.ProgressMsgIdx = 0
 	}
 	m.chatAutoTail = true
@@ -656,8 +652,8 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 				}
 				m.sess.SendFrame(protocol.MsgTypeFileResponse, []byte{0x01})
 				m.appendSystem(cmdStyle.Render(fmt.Sprintf("Accepted file \"%s\". Receiving...", safeName)))
-				progressLine := renderProgressBar(0, m.pendingOffer.Size, time.Now(), false)
-				m.messages = append(m.messages, progressLine)
+				progressLine := renderProgressBar(safeName, 0, m.pendingOffer.Size, time.Now(), false, m.chatContentWidth())
+				m.appendMessageEntry(progressLine, chatBoxMeta{kind: chatBoxPlain})
 				m.activeTransfer.ProgressMsgIdx = len(m.messages) - 1
 				m.pendingOffer = nil
 			}

@@ -138,8 +138,28 @@ func (m *uiModel) refreshChatViewport() {
 			parts = append(parts, wrapStyle.Render(sl))
 		}
 	}
-	for _, msg := range m.messages {
-		parts = append(parts, wrapStyle.Render(msg))
+	for i, msg := range m.messages {
+		meta := chatBoxMeta{kind: chatBoxPlain}
+		if i < len(m.msgMeta) {
+			meta = m.msgMeta[i]
+		}
+		switch meta.kind {
+		case chatBoxHuman:
+			parts = append(parts, renderChatMessageBox(meta.sender, meta.timestamp, msg, meta.titleColor, meta.borderColor, wrapW))
+		case chatBoxSystem:
+			sysCap := min(86, wrapW)
+			parts = append(parts, renderSystemBox(meta.sender, msg, meta.titleColor, meta.borderColor, sysCap))
+		case chatBoxSystemBlock:
+			title := meta.sender
+			body := msg
+			if idx := strings.IndexByte(msg, '\n'); idx >= 0 {
+				title = stripANSI(msg[:idx])
+				body = msg[idx+1:]
+			}
+			parts = append(parts, renderSystemBox(title, body, meta.titleColor, meta.borderColor, wrapW))
+		default:
+			parts = append(parts, wrapStyle.Render(msg))
+		}
 	}
 	m.viewport.SetContent(strings.Join(parts, "\n"))
 	if m.chatAutoTail {

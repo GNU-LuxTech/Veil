@@ -11,11 +11,13 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/GNU-LuxTech/Veil/internal/diag"
 	"github.com/GNU-LuxTech/Veil/internal/room"
 	"github.com/GNU-LuxTech/Veil/internal/vault"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 func TestThreeBoxFocusCycleWithAndWithoutDrawer(t *testing.T) {
@@ -575,5 +577,107 @@ func TestCenteredChatWelcomeBannerResponsiveQuietAndClear(t *testing.T) {
 	}
 	if !strings.Contains(quietView, "Connected to aliceonionaddr.onion") || !strings.Contains(quietView, "NATO SAS Code:") {
 		t.Fatalf("expected --quiet to preserve opening connection/SAS status lines:\n%s", quietView)
+	}
+}
+
+func TestFramedTransferProgressCard1B(t *testing.T) {
+	start := time.Now().Add(-4 * time.Second)
+	for _, isSending := range []bool{true, false} {
+		card := renderProgressCard("Very_important_video.mp4", 4940000, 9420000, start, isSending, 74)
+		lines := strings.Split(card, "\n")
+		if len(lines) != 4 {
+			t.Fatalf("expected 4-row framed transfer card, got %d:\n%s", len(lines), card)
+		}
+		// Every row of the card must share the exact same visual column width.
+		w0 := lipgloss.Width(lines[0])
+		for i, line := range lines {
+			if w := lipgloss.Width(line); w != w0 {
+				t.Fatalf("transfer card row %d width=%d != row 0 width=%d:\n%s", i, w, w0, card)
+			}
+		}
+		if w0 > 74 {
+			t.Fatalf("transfer card outer width %d exceeded maxOuterW 74", w0)
+		}
+		arrow := "↓"
+		if isSending {
+			arrow = "↑"
+		}
+		for _, want := range []string{"╭─", "╰", arrow, "Very_important_video.mp4", "━", "─", "%", "ETA ", "32 KiB AEAD"} {
+			if !strings.Contains(card, want) {
+				t.Fatalf("transfer card (isSending=%v) missing %q:\n%s", isSending, want, card)
+			}
+		}
+	}
+}
+
+func TestRoundedChatMessageBoxes2A(t *testing.T) {
+	prevClock := chatClockFunc
+	chatClockFunc = func() string { return "21:42" }
+	t.Cleanup(func() { chatClockFunc = prevClock })
+
+	// 1. Short message "test" must auto-fit compactly (not stretch to 74 cols).
+	shortBox := renderChatMessageBox("YOU", "21:42", "test", "86", "#2B7A6F", 120)
+	shortLines := strings.Split(shortBox, "\n")
+	if len(shortLines) != 3 {
+		t.Fatalf("expected 3-line short box, got %d:\n%s", len(shortLines), shortBox)
+	}
+	shortW := lipgloss.Width(shortLines[0])
+	if shortW >= 25 {
+		t.Fatalf("short message box stretched too wide (%d cols, want compact < 25):\n%s", shortW, shortBox)
+	}
+	for i, l := range shortLines {
+		if lw := lipgloss.Width(l); lw != shortW {
+			t.Fatalf("short box line %d width=%d != top width=%d:\n%s", i, lw, shortW, shortBox)
+		}
+	}
+
+	// 2. Multi-line wrapped message & system boxes maintain exact uniform widths and live-resize cleanly.
+	longBox := renderChatMessageBox("Alice", "21:42",
+		"This is a longer wrapped peer message verifying exact right-border alignment across multiple lines inside the rounded box.",
+		"205", "#9B4D8A", 76)
+	longLines := strings.Split(longBox, "\n")
+	if len(longLines) < 4 {
+		t.Fatalf("expected wrapped multi-line box, got %d lines:\n%s", len(longLines), longBox)
+	}
+	longW := lipgloss.Width(longLines[0])
+	if longW > 74 {
+		t.Fatalf("long box width %d exceeded 74-col cap", longW)
+	}
+	for i, l := range longLines {
+		if lw := lipgloss.Width(l); lw != longW {
+			t.Fatalf("long box line %d width=%d != top width=%d:\n%s", i, lw, longW, longBox)
+		}
+	}
+
+	// 3. System single-line notice box & multi-line titled command box render cleanly and live-resize.
+	m := initialModel(map[string]vault.Contact{}, false)
+	m.peerAddress = "aliceonionaddr"
+	m.peerNick = "Alice"
+	m.enterChatReset()
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 34})
+	m = updated.(uiModel)
+
+	m.appendChatMessage("YOU", "test", true, false, "")
+	m.appendSystem(cmdStyle.Render(`Sent file offer: "Very_important_video.mp4" (9.42 MB). Waiting for peer...`))
+	m.appendSystem(PromptStyle.Render(`Incoming file offer: "Very_important_video.mp4" (9.42 MB). Type /accept or /reject.`))
+	m.appendSystemBlock("Available Chat Commands:\n  /help   Show this help message\n  /exit   Close session and return to Main Menu")
+	m.refreshChatViewport()
+
+	wideView := m.View()
+	for _, want := range []string{"╭─ YOU · 21:42", "╭─ System", "╭─ Notice", "╭─ Available Chat Commands"} {
+		if !strings.Contains(wideView, want) {
+			t.Fatalf("StateChat view missing boxed element %q:\n%s", want, wideView)
+		}
+	}
+	if rows := strings.Count(wideView, "\n") + 1; rows != 34 {
+		t.Fatalf("StateChat (120x34) rendered %d rows, want exact 34", rows)
+	}
+
+	// Live resize down to 80x24 must keep exact 24-row budget without breaking layout.
+	updated, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = updated.(uiModel)
+	narrowView := m.View()
+	if rows := strings.Count(narrowView, "\n") + 1; rows != 24 {
+		t.Fatalf("StateChat after live resize to 80x24 rendered %d rows, want exact 24", rows)
 	}
 }

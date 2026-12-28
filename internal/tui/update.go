@@ -79,6 +79,7 @@ func (m *uiModel) leaveSessionToMainMenu(statusMsg string) {
 		m.messages[i] = ""
 	}
 	m.messages = nil
+	m.msgMeta = nil
 	for i := range m.chatBannerLines {
 		m.chatBannerLines[i] = ""
 	}
@@ -1081,6 +1082,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				m.messages = []string{}
+				m.msgMeta = nil
 				m.enterChatReset()
 				m.appendBannerLine("E2EE session established with " + m.peerDisplayName() + ". Type /add <name> to save this contact.")
 				if m.peerVerified {

@@ -92,6 +92,7 @@ func wipeModelMemory(m *uiModel) {
 		m.messages[i] = ""
 	}
 	m.messages = nil
+	m.msgMeta = nil
 	for i := range m.chatBannerLines {
 		m.chatBannerLines[i] = ""
 	}

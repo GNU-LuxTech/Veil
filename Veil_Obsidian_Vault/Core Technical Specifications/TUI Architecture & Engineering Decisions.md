@@ -16,7 +16,7 @@ Veil uses a **hybrid CLI/TUI** built on Charm's Bubble Tea (`v1.3.10`), Bubbles 
 
 ## 1. Bubble Tea State Machine (`internal/tui/model.go:AppState`)
 
-All 16 states defined in `internal/tui/` (split cleanly across `styles.go`, `model.go`, `update.go`, `chat.go`, `room.go`, `layout.go`, `view.go`, `commands.go`, `legal.go`, `support.go`, `feedback.go`, and `panic.go` in `#28`–`#40`):
+All 16 states defined in `internal/tui/` (split cleanly across `styles.go`, `model.go`, `update.go`, `chat.go`, `room.go`, `message_ui.go`, `layout.go`, `view.go`, `commands.go`, `legal.go`, `support.go`, `feedback.go`, and `panic.go` in `#28`–`#40`):
 
 | State | Purpose |
 | :--- | :--- |
@@ -87,7 +87,8 @@ Implemented in `c6e539c` (`2026-08-14`), reusing the active encrypted AEAD strea
 1. **Offer:** Sender runs `/send <path>` → stats file, sends `MsgTypeFileOffer` JSON `{name, size}`.
 2. **Decision:** Receiver replies with `/accept` or `/reject` (or auto-accepts if `--auto-accept` and `m.peerNick != ""`) → sends `MsgTypeFileResponse` (`0x01` / `0x00`).
 3. **Streaming:** Sender streams `32768`-byte (`32 KiB`) chunks via `sendFileChunksCmd` over `MsgTypeFileChunk`.
-4. **Progress UI:** 20-character bar (`█`/`░`), percent complete, bytes transferred/total, throughput (`formatSize`/s), and ETA (`MM:SS`).
+4. **Progress UI (`internal/tui/message_ui.go`):** Framed Veil Purple mini transfer card (Option 1B) with embedded `↑`/`↓` filename header, TrueColor linear-RGB purple gradient `━`/`─` bar (`#6124DF` → `#C084FC` → `#E879F9`), percentage, ETA (`MM:SS`), bytes transferred/total, throughput (`formatSize`/s), and `32 KiB AEAD` badge; updates in-place at `ProgressMsgIdx` and collapses to a single-line completion notice when finished.
+5. **Chat & System Message Boxes (`internal/tui/message_ui.go`):** Human chat messages in 1:1 sessions and group rooms render inside compact auto-fit left-aligned rounded boxes (Option 2A, capped at `74` cols for ultrawide readability) with sender name + local RAM-only `HH:MM` timestamp in the top border (`YOU` in teal/mint, deterministic 6-color palette for room peers, alert red on key mismatch). Single-line system notices render inside semantic-colored rounded boxes (`System` / `Notice` / `Alert`), and multi-line command outputs (`/help`, `/license`, `/support`, `/feedback`, `/who`, `/circuit`) render inside titled rounded boxes — all rendered dynamically via `msgMeta` inside `refreshChatViewport()` so every box re-wraps and re-frames cleanly on live terminal resize.
 5. **Destination:** Receiver validates the offered filename with `sanitizeDownloadName()` (`filepath.Base`, rejects empty, `.`, `..`, `/`, `\`, `:`, and null bytes) before saving accepted files to `~/Downloads/<safeName>`. Unsafe filenames are rejected with `MsgTypeFileResponse` (`0x00`) and a security warning in chat *(resolved `2026-12-26`, M1; covered by `TestSanitizeDownloadName`)*.
 
 ---

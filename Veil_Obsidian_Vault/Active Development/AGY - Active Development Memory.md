@@ -42,8 +42,22 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 3 days · 24 entries
-> > [!abstract]- `2026-12-28` · **10 entries**
+> [!example]- **Week 4** · 3 days · 25 entries
+> > [!abstract]- `2026-12-28` · **11 entries**
+> > > [!note]- `21:42` — Upgraded `/send` Progress UI to Framed Purple Gradient Card (1B) & Chat/System Messages to Live-Resize Rounded Boxes (2A)
+> > > - **Category:** Polish / UX / TUI
+> > > - **Summary:** Built Option 1B (framed Veil Purple mini transfer card with embedded `↑`/`↓` filename header, TrueColor `#6124DF`→`#C084FC`→`#E879F9` heavy `━`/`─` gradient bar on visible `#5A5078` track, `%`, ETA, throughput, and `32 KiB AEAD` badge that collapses into a boxed completion notice) and Option 2A (compact auto-fit left-aligned rounded boxes rendered dynamically via `msgMeta` in `refreshChatViewport()` so every box re-wraps cleanly on live terminal resize): human messages (`YOU` teal/mint, deterministic 6-color room peer tints, red mismatch alert, local RAM-only `HH:MM` timestamp), semantic single-line system boxes (`System` / `Notice` / `Alert`), and titled multi-line command boxes (`/help`, `/license`, `/support`, `/feedback`, `/who`, `/circuit`).
+> > > - **Affected Files:**
+> > >   - `internal/tui/message_ui.go` *(new)* — Added `chatBoxMeta`, `trimRightPad()`, `systemMetaFor()`, `renderPurpleGradientBar()`, `renderProgressCard()`, `renderTitledRoundedBox()`, `renderChatMessageBox()`, `renderSystemBox()`, `appendMessageEntry()`, `setMessageEntry()`, and `appendChatMessage()`.
+> > >   - `internal/tui/model.go`, `layout.go`, `view.go`, `commands.go`, `chat.go`, `room.go`, `update.go`, `panic.go` — Wired `msgMeta` live rendering, boxed single-line & multi-line system outputs, framed transfer cards, and cleanup hooks.
+> > >   - `internal/tui/tui_layout_test.go` — Added `TestFramedTransferProgressCard1B` and `TestRoundedChatMessageBoxes2A` asserting compact auto-fit widths (`"test" < 25` cols), uniform row widths, boxed system/command notices, and live `120×34 → 80×24` resize.
+> > >   - `Veil_Obsidian_Vault/Core Technical Specifications/TUI Architecture & Engineering Decisions.md` — Documented `message_ui.go`, Option 1B progress card, and live-resize Option 2A chat & system boxes.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test ./...` — Passed across all 10 internal packages including `TestFramedTransferProgressCard1B` and `TestRoundedChatMessageBoxes2A`.
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux `amd64` cross-compile — Both passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Local `HH:MM` timestamps are RAM-only and never transmitted over the wire (no clock-skew metadata leak); cryptography and experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Live-test boxed chat/system messages and transfer card in `.\veil.exe`, then commit locally or push on Mattia's approval.
 > > > [!note]- `21:08` — Added Centered Responsive Chat Welcome Banner, Centered Session Status Lines & Host SAS Parity
 > > > - **Category:** Polish / UX / TUI
 > > > - **Summary:** Added a centered session welcome banner (`showChatBanner`, `chatBannerLines`, `appendBannerLine`, `renderChatWelcomeBanner`) rendered dynamically at the top of newly opened 1:1 chats and group rooms: displays the Veil Purple ASCII mark, subtitle, quiet mission-first GPLv3 + future-audit `/support` note, a wider `74`-col centered divider, and all opening session status lines (connection notice, NATO SAS/fingerprint, room address/moderation hints) centered directly underneath. Added NATO SAS / `VERIFIED` parity on manual Host `y` acceptance (`StatePrompt`), compact 2-line fallback on cramped `80×24` + `-v` terminals, `--quiet` suppression of the ASCII/support art while preserving opening status lines, and full scrub on `/clear`, `/exit`, and `/panic`.

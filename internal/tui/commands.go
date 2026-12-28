@@ -10,11 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -313,61 +311,8 @@ func formatSize(bytes int64) string {
 	}
 }
 
-func renderProgressBar(transferred, total int64, startTime time.Time, isSending bool) string {
-	if total <= 0 {
-		total = 1
-	}
-	if transferred < 0 {
-		transferred = 0
-	}
-
-	pct := float64(transferred) / float64(total) * 100.0
-	if math.IsNaN(pct) || pct < 0.0 {
-		pct = 0.0
-	}
-	if pct > 100.0 {
-		pct = 100.0
-	}
-
-	barLen := 20
-	filled := int(pct / 100.0 * float64(barLen))
-	if filled < 0 {
-		filled = 0
-	}
-	if filled > barLen {
-		filled = barLen
-	}
-
-	unfilled := barLen - filled
-	if unfilled < 0 {
-		unfilled = 0
-	}
-
-	bar := strings.Repeat("█", filled) + strings.Repeat("░", unfilled)
-
-	elapsed := time.Since(startTime).Seconds()
-	var speed float64
-	if elapsed > 0 {
-		speed = float64(transferred) / elapsed
-	}
-
-	remainingBytes := total - transferred
-	if remainingBytes < 0 {
-		remainingBytes = 0
-	}
-
-	var etaSec int
-	if speed > 0 && remainingBytes > 0 {
-		etaSec = int(float64(remainingBytes) / speed)
-	}
-
-	direction := "Downloading"
-	if isSending {
-		direction = "Uploading"
-	}
-
-	return fmt.Sprintf("┃ [%s] %5.1f%% | %s / %s | %s/s | ETA %02d:%02d (%s)",
-		bar, pct, formatSize(transferred), formatSize(total), formatSize(int64(speed)), etaSec/60, etaSec%60, direction)
+func renderProgressBar(fileName string, transferred, total int64, startTime time.Time, isSending bool, maxOuterW int) string {
+	return renderProgressCard(fileName, transferred, total, startTime, isSending, maxOuterW)
 }
 
 func sendFileChunksCmd(sess *protocol.SessionConn, filePath string, ch chan fileProgressMsg) tea.Cmd {

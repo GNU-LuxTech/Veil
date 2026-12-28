@@ -89,6 +89,7 @@ func (m *uiModel) startHostedRoom() tea.Cmd {
 	go hub.Serve(m.onion)
 
 	m.messages = []string{}
+	m.msgMeta = nil
 	m.enterChatReset()
 
 	roomAddr := m.ownOnionAddress()
@@ -235,6 +236,7 @@ func (m *uiModel) handleRoomJoined(msg roomJoinedMsg) tea.Cmd {
 	m.roomMode = true
 	m.roomIsHost = false
 	m.messages = []string{}
+	m.msgMeta = nil
 	m.enterChatReset()
 
 	hostLabel := shortOnion(m.peerAddress)
@@ -325,11 +327,7 @@ func (m *uiModel) handleHubEvent(ev room.HubEvent) {
 			return
 		}
 		lbl, _, mismatch := m.roomPeerDisplay(ev.PeerAddress, ev.PeerPubB64)
-		if mismatch {
-			m.messages = append(m.messages, ErrorStyle.Render(lbl+": ")+ev.Env.Body)
-		} else {
-			m.messages = append(m.messages, peerMsgStyle.Render(lbl+": ")+ev.Env.Body)
-		}
+		m.appendChatMessage(lbl, ev.Env.Body, false, mismatch, ev.PeerAddress)
 
 	case room.HubEventTamperWarning:
 		m.appendSystem(ErrorStyle.Render(ev.Text))
@@ -371,11 +369,7 @@ func (m *uiModel) handleClientEvent(ev room.ClientEvent) {
 		if bytes.Equal(ev.Env.AuthorPub, m.roomHostPub) {
 			lbl += " [HOST]"
 		}
-		if mismatch {
-			m.messages = append(m.messages, ErrorStyle.Render(lbl+": ")+ev.Env.Body)
-		} else {
-			m.messages = append(m.messages, peerMsgStyle.Render(lbl+": ")+ev.Env.Body)
-		}
+		m.appendChatMessage(lbl, ev.Env.Body, false, mismatch, ev.AuthorID)
 
 	case room.ClientEventTamper:
 		m.appendSystem(ErrorStyle.Render(ev.Text))

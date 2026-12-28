@@ -112,9 +112,10 @@ func (m *uiModel) peerDisplayName() string {
 	return "PEER"
 }
 
-// appendSystem appends a single-line styled system message to the chat log.
+// appendSystem appends a single-line system notice rendered inside a compact semantic-colored
+// rounded box so system events integrate cleanly with boxed chat messages and transfer cards.
 func (m *uiModel) appendSystem(msg string) {
-	m.messages = append(m.messages, InfoStyle.Render(msg))
+	m.appendMessageEntry(msg, systemMetaFor(msg, chatBoxSystem))
 }
 
 // appendBannerLine appends an opening session status line (connection notice, NATO SAS,
@@ -128,29 +129,22 @@ func (m *uiModel) appendBannerLine(msg string) {
 }
 
 // appendSystemBlock appends a multi-line command/info output block (/help, /license,
-// /support, /feedback, /who, /circuit) with clean 1-line breathing room above and below
-// (never double-blanking consecutive blocks) and a crisp header line so back-to-back
-// command outputs stay visually separated and easy to scan.
+// /support, /feedback, /who, /circuit) rendered as a titled rounded box with clean
+// 1-line breathing room above and below (never double-blanking consecutive blocks).
 func (m *uiModel) appendSystemBlock(msg string) {
 	msg = strings.TrimRight(msg, "\n")
 	if msg == "" {
 		return
 	}
 	if len(m.messages) > 0 && m.messages[len(m.messages)-1] != "" {
-		m.messages = append(m.messages, "")
+		m.appendMessageEntry("", chatBoxMeta{kind: chatBoxPlain})
 	}
-	var rendered string
-	if strings.Contains(msg, "\x1b[") {
-		// Pre-styled block (e.g. /who or /circuit): keep its inner ANSI styling intact.
-		rendered = msg
-	} else if idx := strings.IndexByte(msg, '\n'); idx >= 0 {
-		header := verboseInfoStyle.Render(msg[:idx])
-		body := InfoStyle.Render(msg[idx+1:])
-		rendered = header + "\n" + body
-	} else {
-		rendered = InfoStyle.Render(msg)
-	}
-	m.messages = append(m.messages, rendered, "")
+	m.appendMessageEntry(msg, chatBoxMeta{
+		kind:        chatBoxSystemBlock,
+		titleColor:  "252",
+		borderColor: "#4A3A7A",
+	})
+	m.appendMessageEntry("", chatBoxMeta{kind: chatBoxPlain})
 }
 
 const splashLogoASCII = ` ██╗   ██╗███████╗██╗██╗     
