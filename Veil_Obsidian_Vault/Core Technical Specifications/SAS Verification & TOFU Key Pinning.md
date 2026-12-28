@@ -79,7 +79,7 @@ Implemented in `c73bbec` (`2026-08-23`) based on explicit UX philosophy separati
   ```
 - **Normalization & lookup:** Map keys are `strings.ToLower(strings.TrimSpace(name))`; `.onion` suffix is stripped on write and lookup (`strings.EqualFold`).
 - **Legacy migration:** `LoadContacts` attempts to decode `map[string]Contact` first and transparently falls back to legacy `map[string]string` files (marking migrated entries `Verified: false` with empty `PubKey`).
-- **Known limitation:** `contacts.json` is stored in **plaintext** (including pinned public keys and verification status). Encrypting it at rest is tracked in [[Important Reminders & Follow-Ups]].
+- **At-rest encryption (M2, `v1.0.0-Alpha.4`):** Encrypted on disk with `XChaCha20-Poly1305` (24-byte random nonce) under `HKDF-SHA256(rootKey, "VEIL-CONTACTS-v1")` via atomic temp-file writes (`0600`). Skipped completely on disk in `--burner-mode`. *(Previously plaintext in `v1.0.0-Alpha.3` and earlier.)*
 
 ---
 

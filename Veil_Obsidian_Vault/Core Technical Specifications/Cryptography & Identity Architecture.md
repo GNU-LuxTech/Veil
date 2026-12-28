@@ -77,7 +77,7 @@ sequenceDiagram
     Note over C,S: Fresh ephemeral X25519 keypair + Ed25519 signature over X25519 pubkey
     C->>S: 128B [32B X25519 pub | 32B Ed25519 pub | 64B Ed25519 sig]
     S->>C: 128B [32B X25519 pub | 32B Ed25519 pub | 64B Ed25519 sig]
-    Note over C,S: Verify Ed25519 sig, compute X25519 ECDH,<br/>derive key = SHA-256(secret), init XChaCha20-Poly1305,<br/>derive peer .onion ID & compute SAS
+    Note over C,S: Verify Ed25519 sig, compute X25519 ECDH,<br/>derive directional keys via HKDF-SHA256, init XChaCha20-Poly1305,<br/>derive peer .onion ID & compute SAS
     Note over C: Abort if derived peerAddress != targetAddress (MITM check)
     Note over S: Wait for operator accept/reject (unless auto-accept)
     S-->>C: 0x01 (accept) or 0x00 (reject)

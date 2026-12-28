@@ -89,7 +89,7 @@ YOU: /add sam
 
 There's no sign-up. On first run, Veil generates an Ed25519 keypair and asks you to set a master passphrase. Your public key is deterministically converted into a Tor v3 `.onion` address — that address *is* your account, and it stays the same as long as you keep the same identity.
 
-Your private key is encrypted at rest (see [Security Model](#security-model)) and saved to `~/.veil/identity.key`. Every future launch asks for your passphrase, decrypts the key into memory, and you're back online under the same address.
+Your vault root key is encrypted at rest (see [Security Model](#security-model)) in `~/.veil/vault.key`, deriving independent subkeys for `~/.veil/identity.key` and `~/.veil/contacts.json`. Every future launch asks for your passphrase, unlocks the vault into memory, and puts you back online under the same address.
 
 ### Discovery & Connection
 
@@ -116,7 +116,7 @@ sequenceDiagram
     Tor-->>B: Route the connection
     A->>B: ephemeral X25519 pubkey + Ed25519 identity + signature
     B->>A: ephemeral X25519 pubkey + Ed25519 identity + signature
-    Note over A,B: Each side verifies the signature,<br/>derives a shared secret via ECDH → SHA-256,<br/>and confirms the peer's .onion address from their Ed25519 key
+    Note over A,B: Each side verifies the signature,<br/>derives directional keys via ECDH → HKDF-SHA256,<br/>and confirms the peer's .onion address from their Ed25519 key
     Note over B: "Incoming connection from peer. Accept? (y/n)"
     B-->>A: 0x01 accept / 0x00 reject
     alt accepted
@@ -349,9 +349,10 @@ Veil is a work in progress, built as a hands-on way to learn Go alongside the pr
 
 **Active Refinements (Evolving):**
 
-- [x] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `/verbose on | off`, `/circuit [all]`, `Ctrl+L` hide/show)
-- [x] Framed 3-box TUI session layout with 3-pane `Tab` focus cycle (`Input → Chat → Diagnostics`)
-- [ ] Ongoing manual-testing UX & TUI polish
+- [x] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `/verbose on | off`, `/circuit [all]`, `Ctrl+L` hide/show; apparent IP omitted)
+- [x] Framed 3-box TUI session layout with 3-pane `Tab` focus cycle (`Input → Chat → Diagnostics`), pulsing standby splash, centered pre-session cards & Host/Join Session Options (`[Ctrl+B]` burner shortcut)
+- [x] Immediate `/nuke` self-destruct (concurrent `~/.veil/` shredding with binary-matrix skull & live feed), local `/clear [diag | all]`, 1:1 `"Host is busy"` gate, GPLv3 legal/feedback/support viewers & modular `cmd/veil/` + `internal/` Go workspace
+- [ ] Ephemeral Group Rooms & Lobby (draft spec) and ongoing manual-testing polish
 
 **Horizon — Road to `v1.0.0` (Unscheduled, Subject to Change):**
 

@@ -159,7 +159,7 @@ Veil_App/
 ### Threat Model Summary
 
 - **Designed to protect against:** Mass surveillance/metadata collection by central servers (none exist), IP address exposure to peers, impersonation/MITM (automatic `.onion` binding + optional SAS & TOFU pinning), and post-session message recovery (no message persistence).
-- **Does NOT protect against (yet):** Compromised endpoint/keylogger/root access, physical shoulder-surfing, traffic analysis (no traffic padding/cover traffic yet), weak/reused master passphrases, plaintext `contacts.json`, losing your private key/passphrase, or social engineering.
+- **Does NOT protect against (yet):** Compromised endpoint/keylogger/root access, physical shoulder-surfing, global passive traffic analysis (`512B`/`32 KiB` padding and `3s`–`12s` jitter cover traffic obscure sizes and casual bursts, not constant-rate anonymity), pinned `Win+V` / pre-synced Cloud Clipboard entries or manual terminal `Ctrl+C`, weak/reused master passphrases, losing your private key/passphrase, or social engineering.
 
 ### Licensing & Trademark Philosophy
 
@@ -209,9 +209,10 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 > Phases 1–4 are complete as of `v1.0.0-Alpha.4`. Upcoming refinements and pre-`v1.0.0` release gates have no fixed phase number or schedule — they are subject to change as manual testing and development evolve.
 
 ### Active — Refinements & Polish (Evolving)
-- [x] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `/verbose on | off`, `/circuit [all]`, `Ctrl+L` hide/show) *(completed `2026-12-27`, GitHub `#26`, Milestone `#6`)*
-- [x] Framed 3-box TUI session layout & 3-pane `Tab` focus cycle (`Input → Chat → Diagnostics`) *(completed `2026-12-27`, GitHub `#27`, Milestone `#6`)*
-- [ ] Manual-testing UX/TUI polish & incremental hardening
+- [x] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `/verbose on | off`, `/circuit [all]`, `Ctrl+L` hide/show; apparent IP omitted) *(completed `2026-12-27`–`28`, GitHub `#26`, `#35`)*
+- [x] Framed 3-box TUI session layout, 3-pane `Tab` focus cycle, pulsing standby splash, centered pre-session cards & Host/Join Session Options (`[Ctrl+B]` burner shortcut) *(completed `2026-12-27`–`28`, GitHub `#27`, `#31`, `#32`, `#36`)*
+- [x] Modular Go workspace (`cmd/veil/` + 9 `internal/` packages), GPLv3 legal/support viewers, guided 3-step Feedback wizard, local `/clear [diag | all]`, `/nuke` self-destruct (`internal/skull`), and 1:1 `"Host is busy"` gate (`onionGate` + `VEIL-BUSY-v1`) *(completed `2026-12-27`–`28`, GitHub `#28`–`#30`, `#33`, `#34`, `#37`, `#38` — shipped in [[v1.0.0-alpha.5]])*
+- [ ] [[Ephemeral Group Rooms & Lobby Architecture]] (draft spec) & ongoing manual-testing UX/TUI polish
 
 ### Horizon — Road to `v1.0.0` (Unscheduled)
 - [ ] Independent third-party security audit *(GitHub `#23`, Milestone `#5`)*

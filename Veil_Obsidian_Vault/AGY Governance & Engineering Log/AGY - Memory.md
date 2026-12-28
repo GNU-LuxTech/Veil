@@ -35,8 +35,19 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 4 days · 16 entries
-> > [!abstract]- `2026-12-28` · **3 entries**
+> [!example]- **Week 4** · 4 days · 17 entries
+> > [!abstract]- `2026-12-28` · **4 entries**
+> > > [!note]- `19:09` — Synced Stale Docs & Technical Specs to `v1.0.0-Alpha.5` and Removed Stray `veil.exe~`
+> > > - **Category:** Documentation / Repository Hygiene
+> > > - **Summary:** Cleaned up stale pre-`Alpha.4`/`Alpha.5` references uncovered during the full parent-workspace scan (Handshake Mermaid diagrams, encrypted `contacts.json` note, Threat Model summary, and Active Refinements roadmap across root `README.md`, vault [[README]], [[Project Summary]], [[Cryptography & Identity Architecture]], and [[SAS Verification & TOFU Key Pinning]]) and deleted the stray gitignored `veil.exe~` backup binary from `Veil_App/`.
+> > > - **Affected Notes / Files:**
+> > >   - `README.md` & `Master Hubs & Overview/README.md` — Synced Identity paragraph (`vault.key` envelope), updated Handshake Mermaid diagram from `SHA-256` to directional `HKDF-SHA256`, and checked off `v1.0.0-Alpha.5` Active Refinements.
+> > >   - `Master Hubs & Overview/Project Summary.md` — Updated Section 3 Threat Model caveats (removing outdated plaintext `contacts.json` and no-padding notes) and synced Section 4 Active Refinements (`#26`–`#38`, `v1.0.0-Alpha.5`).
+> > >   - `Core Technical Specifications/Cryptography & Identity Architecture.md` — Updated Section 3 Mermaid diagram note from `SHA-256(secret)` to directional `HKDF-SHA256`.
+> > >   - `Core Technical Specifications/SAS Verification & TOFU Key Pinning.md` — Updated Section 4 `contacts.json` storage note from plaintext to M2 `HKDF-SHA256` + `XChaCha20-Poly1305` encryption at rest.
+> > >   - `veil.exe~` — Removed untracked backup binary from repo root (`veil.exe` untouched).
+> > > - **Verification:** Verified zero broken `[[WikiLinks]]` across `Veil_Obsidian_Vault/`, exact Week 4 (`4 days · 17 entries`) and `2026-12-28` (`4 entries`) counters, original note frontmatter preserved, and zero mutating Git commands run.
+> > > - **Follow-Ups:** Review and commit doc cleanup on approval before scoping `v1.0.0-Alpha.6`.
 > > > [!note]- `16:33` — Prepared `v1.0.0-Alpha.5` Release, `Veil_Website` Changelog + Interactive Widget & Vault Promotion
 > > > - **Category:** Release Engineering / Documentation / Governance
 > > > - **Summary:** Pushed 17 commits to `GNU-LuxTech/Veil` `main` (`0dc08b1..97ad8cb`), confirmed green `CI` (`52325983667`), auto-closed `#32`–`#38` and marked them `Done` on **Veil Roadmap**, tagged `v1.0.0-Alpha.5` (`release.yml` run `52326260129`, `20.4 MB` `veil.exe`, SHA-256 `af9262af791208eefe4c107b9fee83827fcbcc3239e7a24e6b996e5edd18a260` locally verified), authored `Veil_Website` changelog + 5-step interactive widget (`alpha5-tui-lifecycle`) + homepage version/CLI/roadmap sync (`build-changelog.mjs --check` passing), promoted [[v1.0.0-alpha.5]] in the vault (retiring `Draft v1.0.0-alpha.5.md`), and staged clean signing artifacts (`veil.exe`, `SHA256SUMS`, `release-stub.md`) for Mattia's offline PGP signature.
