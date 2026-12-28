@@ -33,6 +33,29 @@ func (m uiModel) activeVaultKey() []byte {
 	return m.rootKey
 }
 
+// triggerBell emits a taskbar-only ASCII terminal bell (\a) when enabled.
+// Never sends plaintext previews to OS notification centers; silent on non-TTY/tests.
+func (m uiModel) triggerBell() {
+	if m.bellEnabled {
+		ringBellFunc()
+	}
+}
+
+// engagePrivacyCurtain locks or hides the active session behind the F10 Privacy Curtain.
+func (m *uiModel) engagePrivacyCurtain() tea.Cmd {
+	m.privacyCurtain = true
+	m.curtainErr = ""
+	m.curtainFailedAttempts = 0
+	m.textarea.Blur()
+	m.roomPassInput.Blur()
+	if m.curtainRequiresPassphrase() {
+		m.curtainPassInput.SetValue("")
+		m.curtainPassInput.Focus()
+		return textinput.Blink
+	}
+	return nil
+}
+
 // restoreVaultIdentity discards any per-session throwaway burner keypair and restores
 // the user's unlocked vault Ed25519 identity when returning to Main Menu.
 func (m *uiModel) restoreVaultIdentity() {
@@ -308,7 +331,20 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case autoLockTickMsg:
+		if m.autoLockAfter <= 0 || !m.supportsAutoLock() || m.privacyCurtain {
+			return m, nil
+		}
+		if nowFunc().Sub(m.lastActivityAt) >= m.autoLockAfter {
+			diag.Info("auto-lock engaged Privacy Curtain after %s idle", m.autoLockAfter)
+			return m, m.engagePrivacyCurtain()
+		}
+		return m, autoLockTickCmd()
+
 	case tea.KeyMsg:
+		if !m.privacyCurtain {
+			m.lastActivityAt = nowFunc()
+		}
 		if msg.Type == tea.KeyF12 {
 			executePanic(&m)
 			return m, tea.Quit
@@ -332,17 +368,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.Type == tea.KeyF10 && m.supportsPrivacyCurtain() {
 			if !m.privacyCurtain {
-				m.privacyCurtain = true
-				m.curtainErr = ""
-				m.curtainFailedAttempts = 0
-				m.textarea.Blur()
-				m.roomPassInput.Blur()
-				if m.curtainRequiresPassphrase() {
-					m.curtainPassInput.SetValue("")
-					m.curtainPassInput.Focus()
-					return m, textinput.Blink
-				}
-				return m, nil
+				return m, m.engagePrivacyCurtain()
 			}
 			// When vault-locked, pressing F10 again must NOT bypass passphrase verification.
 			if m.curtainRequiresPassphrase() {
@@ -350,15 +376,19 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			// Global --burner-mode (no vault.key): instant F10 resume.
 			m.privacyCurtain = false
+			m.lastActivityAt = nowFunc()
+			var cmds []tea.Cmd
+			if m.autoLockAfter > 0 {
+				cmds = append(cmds, autoLockTickCmd())
+			}
 			if m.state == StateChat && m.chatFocus == FocusInput && !m.showSASModal {
 				m.textarea.Focus()
-				return m, textarea.Blink
-			}
-			if m.state == StateRoomKnock {
+				cmds = append(cmds, textarea.Blink)
+			} else if m.state == StateRoomKnock {
 				m.roomPassInput.Focus()
-				return m, textinput.Blink
+				cmds = append(cmds, textinput.Blink)
 			}
-			return m, nil
+			return m, tea.Batch(cmds...)
 		}
 		if m.privacyCurtain {
 			if !m.curtainRequiresPassphrase() {
@@ -394,16 +424,20 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.privacyCurtain = false
 				m.curtainErr = ""
 				m.curtainFailedAttempts = 0
+				m.lastActivityAt = nowFunc()
 				m.curtainPassInput.Blur()
+				var cmds []tea.Cmd
+				if m.autoLockAfter > 0 {
+					cmds = append(cmds, autoLockTickCmd())
+				}
 				if m.state == StateChat && m.chatFocus == FocusInput && !m.showSASModal {
 					m.textarea.Focus()
-					return m, textarea.Blink
-				}
-				if m.state == StateRoomKnock {
+					cmds = append(cmds, textarea.Blink)
+				} else if m.state == StateRoomKnock {
 					m.roomPassInput.Focus()
-					return m, textinput.Blink
+					cmds = append(cmds, textinput.Blink)
 				}
-				return m, nil
+				return m, tea.Batch(cmds...)
 			}
 			var cmd tea.Cmd
 			m.curtainPassInput, cmd = m.curtainPassInput.Update(msg)
@@ -1042,6 +1076,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.handleRoomJoined(msg)
 
 		case incomingConnectionMsg:
+			m.triggerBell()
 			m.conn = msg.conn
 			m.sess = msg.sess
 			m.peerAddress = msg.peerAddress
@@ -1089,13 +1124,20 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.chatSub = startReader(m.sess)
 				cmds := []tea.Cmd{cmd, waitForChatMsg(m.chatSub), checkCaptureSoftwareCmd(), textarea.Blink}
+				if m.autoLockAfter > 0 {
+					cmds = append(cmds, autoLockTickCmd())
+				}
 				if diag.IsEnabled() && m.t != nil {
 					cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
 				}
 				return m, tea.Batch(cmds...)
 			}
 			m.state = StatePrompt
+			m.lastActivityAt = nowFunc()
 			m.recalcLayout()
+			if m.autoLockAfter > 0 {
+				return m, autoLockTickCmd()
+			}
 			return m, nil
 
 		case connectedMsg:
@@ -1137,6 +1179,9 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.chatSub = startReader(m.sess)
 			cmds := []tea.Cmd{cmd, waitForChatMsg(m.chatSub), checkCaptureSoftwareCmd(), textarea.Blink}
+			if m.autoLockAfter > 0 {
+				cmds = append(cmds, autoLockTickCmd())
+			}
 			if diag.IsEnabled() && m.t != nil {
 				cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
 			}
@@ -1182,6 +1227,9 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.chatSub = startReader(m.sess)
 				cmds := []tea.Cmd{waitForChatMsg(m.chatSub), checkCaptureSoftwareCmd(), textarea.Blink}
+				if m.autoLockAfter > 0 {
+					cmds = append(cmds, autoLockTickCmd())
+				}
 				if diag.IsEnabled() && m.t != nil {
 					cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
 				}
@@ -1249,6 +1297,9 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.chatSub = startReader(m.sess)
 				cmds := []tea.Cmd{waitForChatMsg(m.chatSub), checkCaptureSoftwareCmd(), textarea.Blink}
+				if m.autoLockAfter > 0 {
+					cmds = append(cmds, autoLockTickCmd())
+				}
 				if diag.IsEnabled() && m.t != nil {
 					cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
 				}

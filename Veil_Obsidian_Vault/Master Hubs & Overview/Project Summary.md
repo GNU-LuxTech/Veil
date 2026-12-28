@@ -217,7 +217,8 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [x] Framed 3-box TUI session layout, 3-pane `Tab` focus cycle, pulsing standby splash, centered pre-session cards & Host/Join Session Options (`[Ctrl+B]` burner shortcut) *(completed `2026-12-27`–`28`, GitHub `#27`, `#31`, `#32`, `#36`)*
 - [x] Modular Go workspace (`cmd/veil/` + 9 `internal/` packages), GPLv3 legal/support viewers, guided 3-step Feedback wizard, local `/clear [diag | all]`, `/nuke` self-destruct (`internal/skull`), and 1:1 `"Host is busy"` gate (`onionGate` + `VEIL-BUSY-v1`) *(completed `2026-12-27`–`28`, GitHub `#28`–`#30`, `#33`, `#34`, `#37`, `#38` — shipped in [[v1.0.0-alpha.5]])*
 - [x] [[Ephemeral Group Rooms & Lobby Architecture]] (`2–8` peer Star Hub + Ed25519 author signatures `VEIL-ROOM-MSG-v1`, Host-signed rosters `VEIL-ROOM-ROSTER-v1`, optional AEAD knock passcode, `VEIL-ID-FP-v1` guest-to-guest verification, Main Menu `Host a Room (Lobby)` & `--room` / `--max-peers` flags, `/who`, `/admit`, `/deny`, `/kick`, `/lock`, `/unlock`) *(implemented `2026-12-28`, GitHub `#40`)*
-- [ ] Ongoing manual-testing UX/TUI polish & pre-`v1.0.0` refinements
+- [x] `Alpha.6` UX & OPSEC Polish — Main Menu width-safe emojis + legacy fallback & divider, `/exit` return to Main Menu, centered chat welcome banner, framed purple transfer card (`1B`), live-resize rounded chat & system boxes (`2A`), passphrase-locked `F10` Privacy Curtain (`3`-try `/panic` + idle `--auto-lock` / `/autolock`), passive Windows capture-software notice (`internal/screen`), taskbar-only `/bell`, and inline `/` slash-command completion *(implemented `2026-12-28`, GitHub `#41`)*
+- [ ] Live Tor Round-Trip Latency (`/ping`) & ongoing pre-`v1.0.0` refinements *(GitHub `#42`)*
 
 ### Horizon — Road to `v1.0.0` (Unscheduled)
 - [ ] Independent third-party security audit *(GitHub `#23`, Milestone `#5`)*

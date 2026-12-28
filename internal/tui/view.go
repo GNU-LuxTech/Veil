@@ -476,6 +476,18 @@ func (m uiModel) supportsPrivacyCurtain() bool {
 	}
 }
 
+// supportsAutoLock reports whether idle auto-lock should automatically engage the F10
+// Privacy Curtain (deliberately excludes StateLoading so waiting for a Tor peer to dial
+// never unexpectedly locks the host's wait screen).
+func (m uiModel) supportsAutoLock() bool {
+	switch m.state {
+	case StatePrompt, StateKeyMismatchWarning, StateChat:
+		return true
+	default:
+		return false
+	}
+}
+
 // curtainRequiresPassphrase reports whether resuming from the F10 Privacy Curtain
 // requires master passphrase verification against ~/.veil/vault.key (true for all
 // vault-backed sessions, false in global --burner-mode where no vault.key exists).

@@ -147,6 +147,17 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		// Right arrow at end-of-line completes inline slash-command suggestions without conflicting with Tab.
+		if keyMsg.Type == tea.KeyRight {
+			val := m.textarea.Value()
+			if strings.HasPrefix(val, "/") && !strings.Contains(val, " ") && m.textarea.LineInfo().CharOffset >= len([]rune(val)) {
+				if completed, ok := completeSlashCommand(val, m.roomMode, m.roomIsHost); ok {
+					m.textarea.SetValue(completed)
+					m.textarea.CursorEnd()
+					return m, nil
+				}
+			}
+		}
 	}
 
 	var tiCmd tea.Cmd
@@ -264,6 +275,7 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case chatMsg:
 		if msg.fileOffer != nil {
+			m.triggerBell()
 			if m.autoAccept && m.peerNick != "" {
 				if safeName, err := protocol.SanitizeDownloadName(msg.fileOffer.Name); err != nil {
 					m.sess.SendFrame(protocol.MsgTypeFileResponse, []byte{0x00})
@@ -349,6 +361,7 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if msg.system {
 			m.appendSystem(msg.content)
 		} else {
+			m.triggerBell()
 			m.appendChatMessage(m.peerDisplayName(), msg.content, false, m.keyMismatchDetected, "")
 		}
 		m.refreshChatViewport()
@@ -436,6 +449,8 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 			"  /remove <name>     Remove a contact by nickname\n" +
 			"  /send <path>       Transfer a file to active peer (1:1 mode)\n" +
 			"  /accept, /reject   Accept or reject an incoming file offer (1:1 mode)\n" +
+			"  /autolock <5m|off> Auto-engage F10 Privacy Curtain when idle (default 5m, min 30s)\n" +
+			"  /bell [on | off]   Toggle taskbar-only alert bell (zero OS notification leaks)\n" +
 			"  /exit              Close chat/room and return to Main Menu\n" +
 			"  [F10]              Lock/hide session behind Privacy Curtain (passphrase unlock; F10 toggle in burner mode)\n" +
 			"  /panic             Silent emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)\n" +
@@ -533,6 +548,57 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 		}
 		m.refreshChatViewport()
 		return true, tea.Batch(tiCmd, fetchCircuitReportCmd(m.t, showAll))
+	}
+
+	if content == "/autolock" || strings.HasPrefix(content, "/autolock ") {
+		arg := strings.TrimSpace(strings.TrimPrefix(content, "/autolock"))
+		if arg == "" {
+			if m.autoLockAfter > 0 {
+				m.appendSystem(InfoStyle.Render(fmt.Sprintf("Idle auto-lock is ON (%s). Usage: /autolock <5m | off>", formatShortDuration(m.autoLockAfter))))
+			} else {
+				m.appendSystem(InfoStyle.Render("Idle auto-lock is OFF. Usage: /autolock <5m | off> (min 30s)"))
+			}
+			m.refreshChatViewport()
+			return true, tiCmd
+		}
+		dur, err := ParseAutoLockDuration(arg)
+		if err != nil {
+			m.appendSystem(ErrorStyle.Render("Invalid /autolock duration: " + err.Error()))
+			m.refreshChatViewport()
+			return true, tiCmd
+		}
+		m.autoLockAfter = dur
+		m.lastActivityAt = nowFunc()
+		if dur == 0 {
+			m.appendSystem(InfoStyle.Render("Idle auto-lock disabled."))
+			m.refreshChatViewport()
+			return true, tiCmd
+		}
+		m.appendSystem(cmdStyle.Render(fmt.Sprintf("✓ Idle auto-lock enabled: F10 Privacy Curtain engages after %s idle.", formatShortDuration(dur))))
+		m.refreshChatViewport()
+		return true, tea.Batch(tiCmd, autoLockTickCmd())
+	}
+
+	if content == "/bell" || strings.HasPrefix(content, "/bell ") {
+		arg := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(content, "/bell")))
+		switch arg {
+		case "":
+			state := "ON"
+			if !m.bellEnabled {
+				state = "OFF"
+			}
+			m.appendSystem(InfoStyle.Render("Taskbar terminal bell is " + state + ". Usage: /bell on | off"))
+		case "on":
+			m.bellEnabled = true
+			m.appendSystem(cmdStyle.Render("✓ Taskbar terminal bell ON (zero OS notification previews)."))
+		case "off":
+			m.bellEnabled = false
+			m.appendSystem(InfoStyle.Render("Taskbar terminal bell OFF."))
+		default:
+			m.appendSystem("Usage: /bell on | off")
+		}
+		m.refreshChatViewport()
+		return true, tiCmd
 	}
 
 	if content == "/copy" {

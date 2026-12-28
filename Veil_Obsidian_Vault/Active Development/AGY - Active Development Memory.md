@@ -42,8 +42,20 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 3 days · 27 entries
-> > [!abstract]- `2026-12-28` · **13 entries**
+> [!example]- **Week 4** · 3 days · 28 entries
+> > [!abstract]- `2026-12-28` · **14 entries**
+> > > [!note]- `23:33` — Implemented `#41`: Idle Auto-Lock (`--auto-lock`/`/autolock`), Taskbar-Only `/bell` & Inline Slash-Command Completion
+> > > - **Category:** Feature / UX / OPSEC / TUI
+> > > - **Summary:** Added three `v1.0.0-Alpha.6` finishing touches tracked under `#41` (and logged `#42` in backlog for `/ping` Tor RTT): (1) Idle Auto-Lock (`--auto-lock <dur>` CLI flag + `/autolock <dur|off>` in-chat, secure-by-default **`5m`** overridable down to `30s` or `off`, skipped on `StateLoading` wait screens, surfaced cleanly inside the centered chat welcome banner) automatically engaging the passphrase-locked `F10` Privacy Curtain; (2) Taskbar-Only Terminal Bell (`/bell on|off`, ON by default, emitting TTY-guarded ASCII `\a` with zero OS Notification Center leaks on incoming connections, lobby knocks, room admission, file offers, and chat messages); and (3) Zero-extra-row Inline Slash-Command Hint & Completion (`internal/tui/autocomplete.go`), rendering context-aware command matches & live argument syntax directly in the Input Box top border while typing `/...` with `→` end-of-line completion (preserving `Tab` 3-box focus cycling).
+> > > - **Affected Files:**
+> > >   - `internal/tui/autocomplete.go` *(new)* — Full context-aware slash-command catalog (1:1 / Room Guest / Room Host), prefix & exact-command matching, top-border hint formatter, and completion engine.
+> > >   - `cmd/veil/main.go`, `internal/tui/{model,commands,update,chat,room,layout}.go` — Wired `--auto-lock`, `ParseAutoLockDuration`, `autoLockTickCmd`, `engagePrivacyCurtain()`, `ringBellFunc`/`triggerBell()`, `/autolock`, `/bell`, `→` completion, and Input Box top-border hint rendering.
+> > >   - `internal/tui/tui_layout_test.go` — Added `TestIdleAutoLockEngagesPrivacyCurtain`, `TestTaskbarBellTriggersAndToggles`, and `TestInlineSlashCommandHintAndRightArrowCompletion`.
+> > >   - `README.md`, `Master Hubs & Overview/{README.md,Project Summary.md}`, `Core Technical Specifications/TUI Architecture & Engineering Decisions.md` — Synced `--auto-lock`, `/autolock`, `/bell`, inline `/` completion (`#41`), and `#42` (`/ping` backlog).
+> > > - **Verification:**
+> > >   - `go vet ./...`, `go test ./...` (all 11 packages including all 3 new `#41` test suites), `go build -o veil.exe ./cmd/veil`, and Linux `amd64` cross-compile — All passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Idle auto-lock reuses Argon2id `vault.Unlock()` + 3-try silent `/panic` without caching passphrases; terminal bell emits only ASCII `\a` (zero plaintext OS notification leaks). Experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Live-test `/autolock`, `/bell`, and `/...` + `→` completion in `.\veil.exe`, then commit locally or push (`Closes #41`) and cut `v1.0.0-Alpha.6`.
 > > > [!note]- `23:03` — Spaced Triple Alert Icons (`⚠  ⚠  ⚠`) Across Canary Alert & Key Mismatch Warnings
 > > > - **Category:** Polish / TUI
 > > > - **Summary:** Fixed visually overlapping `⚠⚠⚠` glyphs in Windows Terminal on the startup Canary alert (`cmd/veil/main.go`) and key-mismatch warnings (`internal/tui/view.go`, `internal/tui/room.go`) by spacing each `⚠` icon (`⚠  ⚠  ⚠`), padding between the icons and message text, and mirroring `⚠  ⚠  ⚠` symmetrically at the end of the banner.

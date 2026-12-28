@@ -41,6 +41,7 @@ func main() {
 	connectFlag := flag.String("connect", "", "Connect to a peer or room host's .onion address")
 	burnerMode := flag.Bool("burner-mode", false, "Run in burner mode (random temporary identity)")
 	autoAccept := flag.Bool("auto-accept", false, "Auto-accept connections and file transfers from saved contacts")
+	autoLockFlag := flag.String("auto-lock", "5m", "Auto-engage F10 Privacy Curtain after idle duration (default 5m, 'off' to disable)")
 	changePass := flag.Bool("change-passphrase", false, "Change the master passphrase protecting your vault.key")
 	quietFlag := flag.Bool("quiet", false, "Suppress ASCII splash screen on launch")
 	verboseFlag := flag.Bool("v", false, "Enable verbose diagnostic output (crypto steps, Tor circuit info)")
@@ -64,6 +65,7 @@ func main() {
 		fmt.Println("  --connect <address>    Connect directly to a peer or room host's .onion address")
 		fmt.Println("  --burner-mode          Run with a throwaway keypair (no disk persistence)")
 		fmt.Println("  --auto-accept          Auto-accept connections & files from contacts")
+		fmt.Println("  --auto-lock <dur>      Auto-engage F10 Privacy Curtain after idle time (default 5m, 'off' to disable)")
 		fmt.Println("  --change-passphrase    Change the master passphrase on your vault.key")
 		fmt.Println("  --canary-verify        Verify veil.exe & embedded tor.exe against canary.sha256")
 		fmt.Println("  --canary-update        Update ~/.veil/canary.sha256 pin after upgrading Veil")
@@ -91,6 +93,8 @@ func main() {
 		fmt.Println("  /send <path>           Transfer a file to the active peer")
 		fmt.Println("  /accept                Accept an incoming file transfer")
 		fmt.Println("  /reject                Reject an incoming file transfer")
+		fmt.Println("  /autolock <dur | off>  Auto-engage F10 Privacy Curtain after idle time (default 5m, min 30s)")
+		fmt.Println("  /bell [on | off]       Toggle taskbar-only terminal bell (zero OS notification leaks)")
 		fmt.Println("  /exit                  Close chat or room and return to Main Menu")
 		fmt.Println("  [F10]                  Lock/hide session behind Privacy Curtain (passphrase unlock; F10 in burner mode)")
 		fmt.Println("  /panic                 Silent emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)")
@@ -151,6 +155,12 @@ func main() {
 		os.Exit(0)
 	}
 
+	autoLockDur, err := tui.ParseAutoLockDuration(*autoLockFlag)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: invalid --auto-lock value: %v\n", err)
+		os.Exit(1)
+	}
+
 	// Startup canary check (skipped in --burner-mode so zero disk files are touched).
 	if !*burnerMode {
 		if report, err := canary.VerifyOrPin(false, false); err != nil {
@@ -179,6 +189,7 @@ func main() {
 		Connect:    *connectFlag,
 		BurnerMode: *burnerMode,
 		AutoAccept: *autoAccept,
+		AutoLock:   autoLockDur,
 		ChangePass: *changePass,
 		Quiet:      *quietFlag,
 		Verbose:    *verboseFlag,

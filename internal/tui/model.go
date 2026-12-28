@@ -36,9 +36,39 @@ type Config struct {
 	Connect    string
 	BurnerMode bool
 	AutoAccept bool
+	AutoLock   time.Duration
 	ChangePass bool
 	Quiet      bool
 	Verbose    bool
+}
+
+// DefaultAutoLockDuration is the overridable secure-by-default idle auto-lock timeout.
+// MinAutoLockDuration prevents accidental self-lockout with tiny durations like "1s".
+const (
+	DefaultAutoLockDuration = 5 * time.Minute
+	MinAutoLockDuration     = 30 * time.Second
+)
+
+// ParseAutoLockDuration parses a CLI or /autolock duration string ("off", "0", "", or >= 30s).
+func ParseAutoLockDuration(raw string) (time.Duration, error) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" || s == "off" || s == "0" || s == "none" || s == "disable" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("use a Go duration like 5m, 90s, or 'off' (%w)", err)
+	}
+	if d < 0 {
+		return 0, errors.New("duration cannot be negative")
+	}
+	if d == 0 {
+		return 0, nil
+	}
+	if d < MinAutoLockDuration {
+		return 0, fmt.Errorf("minimum auto-lock duration is %s", MinAutoLockDuration)
+	}
+	return d, nil
 }
 
 // AppState represents the active screen in the Bubble Tea state machine.
@@ -163,6 +193,7 @@ type circuitSnapshotMsg struct {
 type captureCheckMsg struct {
 	detected []string
 }
+type autoLockTickMsg struct{}
 type roomDialedMsg struct {
 	conn           net.Conn
 	sess           *protocol.SessionConn
@@ -259,6 +290,9 @@ type uiModel struct {
 	// Flags & Configuration
 	burnerMode       bool
 	autoAccept       bool
+	autoLockAfter    time.Duration
+	lastActivityAt   time.Time
+	bellEnabled      bool
 	quietMode        bool
 	copyStatusMsg    string
 	supportStatusMsg string
@@ -435,6 +469,9 @@ func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
 		state:              StateMainMenu,
 		nextState:          StateMainMenu,
 		burnerMode:         burner,
+		autoLockAfter:      DefaultAutoLockDuration,
+		bellEnabled:        true,
+		lastActivityAt:     nowFunc(),
 		splashPulseOn:      true,
 		contacts:           contacts,
 		passphraseInput:    pi,
@@ -527,6 +564,7 @@ func Run(cfg Config) error {
 	// Contacts are loaded after vault.key is unlocked (empty in --burner-mode).
 	m := initialModel(map[string]vault.Contact{}, cfg.BurnerMode)
 	m.autoAccept = cfg.AutoAccept
+	m.autoLockAfter = cfg.AutoLock
 	m.quietMode = cfg.Quiet
 	m.showVerboseDrawer = cfg.Verbose
 	if m.showVerboseDrawer {

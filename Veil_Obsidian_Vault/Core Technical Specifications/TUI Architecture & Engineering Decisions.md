@@ -16,7 +16,7 @@ Veil uses a **hybrid CLI/TUI** built on Charm's Bubble Tea (`v1.3.10`), Bubbles 
 
 ## 1. Bubble Tea State Machine (`internal/tui/model.go:AppState`)
 
-All 16 states defined in `internal/tui/` (split cleanly across `styles.go`, `model.go`, `update.go`, `chat.go`, `room.go`, `message_ui.go`, `layout.go`, `view.go`, `commands.go`, `legal.go`, `support.go`, `feedback.go`, and `panic.go` in `#28`–`#40`):
+All 16 states defined in `internal/tui/` (split cleanly across `styles.go`, `model.go`, `update.go`, `chat.go`, `room.go`, `message_ui.go`, `autocomplete.go`, `layout.go`, `view.go`, `commands.go`, `legal.go`, `support.go`, `feedback.go`, and `panic.go` in `#28`–`#41`):
 
 | State | Purpose |
 | :--- | :--- |
@@ -47,6 +47,7 @@ All 16 states defined in `internal/tui/` (split cleanly across `styles.go`, `mod
 | `--connect <address>` | Fast-tracks to dial mode (auto-detects 1:1 vs. Group Room via AEAD `SessionHello`; skips splash & main menu; prompts passphrase unless `--burner-mode`). |
 | `--burner-mode` | Generates a random RAM-only Ed25519 keypair, skips `identity.key` read/write and passphrase screens. |
 | `--auto-accept` | Auto-accepts incoming connections and file offers from **saved contacts only** (`m.peerNick != ""`). |
+| `--auto-lock <dur>` | Overrides the secure-by-default `5m` idle auto-lock timeout (`>= 30s`, or `off` to disable; active on `StateChat`/`StatePrompt`/`StateKeyMismatchWarning`, skipped during `StateLoading` wait screens). |
 | `--quiet` | Suppresses `StateSplash` on interactive launches. |
 | `--change-passphrase` | Fast-tracks directly to `StateChangePassphrase` (skips splash & main menu) to re-wrap `vault.key` atomically. |
 | `-v` | Opens the bottom Split Diagnostics Drawer on launch (RAM-only 500-line ring buffer via `internal/diag`; `Ctrl+L` hides/shows drawer while active, `/verbose on \| off` controls live mode). Independent of `--quiet`. |
@@ -115,6 +116,9 @@ Implemented in `c6e539c` (`2026-08-14`), reusing the active encrypted AEAD strea
 | `/send <path>` | Implemented | Sends encrypted file offer to 1:1 peer (in group rooms, prints `"File transfers in group rooms coming soon — use 1:1 mode for /send."`) |
 | `/accept` | Implemented | Accepts pending incoming file offer |
 | `/reject` | Implemented | Rejects pending incoming file offer |
+| `/autolock <dur \| off>` | Implemented | Configures or disables idle auto-lock (`default 5m`, minimum `30s`), engaging the `F10` Privacy Curtain after inactivity (status shown in the opening chat welcome banner) |
+| `/bell [on \| off]` | Implemented | Toggles the taskbar-only ASCII terminal bell (`\a`, zero OS notification leaks; ON by default; silent on non-TTY) triggered on incoming connections, lobby knocks, file offers, and chat messages |
+| `→` *(inline `/` hint)* | Implemented | Live context-aware slash-command suggestions & argument syntax rendered in the Input Box top border (0 extra vertical rows); pressing `→` at end-of-line completes without colliding with `Tab` focus cycling |
 | `/exit` | Implemented | Cleanly closes the active 1:1 chat or group room (sending `MsgTypeRoomClosed` when Host), shuts down session Tor, scrubs chat state from RAM, restores vault identity, and returns to `StateMainMenu` |
 | `F10` *(Privacy Curtain)* | Implemented | Instantly locks active session screens (`StateLoading`, `StatePrompt`, `StateKeyMismatchWarning`, `StateRoomKnock`, `StateChat`) behind a `72`-col centered Privacy Curtain card without disconnecting Tor: vault-backed sessions require master passphrase verification via `vault.Unlock()` (Argon2id + constant-time `rootKey` check, zero password cached in RAM, `F10` cannot bypass; `3` failed non-empty attempts trigger silent `/panic` wipe while preserving encrypted `~/.veil/`); global `--burner-mode` falls back to instant `F10` toggle. Incoming messages stay buffered in RAM and `F12` panic / `Ctrl+C` remain live |
 | *(Passive on join)* | Implemented | One-shot read-only Windows process check (`internal/screen`, `CreateToolhelp32Snapshot`) on entering `StateChat` surfaces an amber `Notice` box if known screen-capture, overlay (Discord, Xbox Game Bar, NVIDIA Overlay, AMD ReLive), or remote-desktop software is running |

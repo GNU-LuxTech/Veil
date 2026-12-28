@@ -6,6 +6,7 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/GNU-LuxTech/Veil/internal/diag"
 	"github.com/charmbracelet/bubbles/textarea"
@@ -64,7 +65,19 @@ func (m *uiModel) cycleChatFocus(forward bool) tea.Cmd {
 // mission-first /support notice and centered session status lines at the top of a newly opened
 // 1:1 chat or group room. It re-centers dynamically on resize, scrolls away naturally as chat
 // progresses, and clears on /clear.
-func renderChatWelcomeBanner(wrapW, viewH int, statusLines []string) string {
+// formatShortDuration formats Go durations cleanly for UI display (e.g. "5m" instead of "5m0s").
+func formatShortDuration(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
+}
+
+func renderChatWelcomeBanner(wrapW, viewH int, statusLines []string, autoLockAfter time.Duration) string {
 	centerLine := func(s string) string {
 		return lipgloss.NewStyle().Width(wrapW).Align(lipgloss.Center).Render(s)
 	}
@@ -107,10 +120,14 @@ func renderChatWelcomeBanner(wrapW, viewH int, statusLines []string) string {
 		}
 	}
 
-	if len(statusLines) > 0 {
+	if len(statusLines) > 0 || autoLockAfter > 0 {
 		lines = append(lines, "")
 		for _, sl := range statusLines {
 			lines = append(lines, centerLine(sl))
+		}
+		if autoLockAfter > 0 {
+			autoLine := InfoStyle.Render(fmt.Sprintf("Auto-lock active (%s idle → F10 Privacy Curtain · /autolock off to disable)", formatShortDuration(autoLockAfter)))
+			lines = append(lines, centerLine(autoLine))
 		}
 	}
 	lines = append(lines, "")
@@ -131,7 +148,7 @@ func (m *uiModel) refreshChatViewport() {
 	wrapStyle := lipgloss.NewStyle().Width(wrapW)
 	parts := make([]string, 0, len(m.messages)+len(m.chatBannerLines)+1)
 	if m.showChatBanner {
-		parts = append(parts, renderChatWelcomeBanner(wrapW, m.viewport.Height, m.chatBannerLines))
+		parts = append(parts, renderChatWelcomeBanner(wrapW, m.viewport.Height, m.chatBannerLines, m.autoLockAfter))
 	} else if len(m.chatBannerLines) > 0 {
 		// --quiet mode: suppress ASCII logo/support banner while preserving opening status lines.
 		for _, sl := range m.chatBannerLines {
@@ -722,12 +739,30 @@ func (m uiModel) renderChatBox() string {
 		Render(body)
 }
 
-// renderInputBox renders the compact 3-row framed Input container around m.textarea.
+// renderInputBox renders the compact 3-row framed Input container around m.textarea,
+// embedding live slash-command hints directly in the top border when typing "/..." (0 extra rows).
 func (m uiModel) renderInputBox() string {
 	w := m.windowWidth
 	if w <= 0 {
 		w = 80
 	}
+	outerW := max(22, w)
+	if m.state == StateChat && m.chatFocus == FocusInput && !m.showSASModal {
+		if hint := slashHintLine(m.textarea.Value(), m.roomMode, m.roomIsHost, max(16, outerW-6)); hint != "" {
+			innerW := outerW - 4
+			bStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#6124DF"))
+			hintStyled := cmdStyle.Render(hint)
+			topFill := max(1, outerW-5-lipgloss.Width(hintStyled))
+			topLine := bStyle.Render("╭─ ") + hintStyled + bStyle.Render(" "+strings.Repeat("─", topFill)+"╮")
+
+			midContent := strings.Split(m.textarea.View(), "\n")[0]
+			midPad := max(0, innerW-lipgloss.Width(midContent))
+			midLine := bStyle.Render("│ ") + midContent + strings.Repeat(" ", midPad) + bStyle.Render(" │")
+			botLine := bStyle.Render("╰" + strings.Repeat("─", outerW-2) + "╯")
+			return topLine + "\n" + midLine + "\n" + botLine
+		}
+	}
+
 	border := dimStyle
 	if m.chatFocus == FocusInput {
 		border = focusedBoxStyle

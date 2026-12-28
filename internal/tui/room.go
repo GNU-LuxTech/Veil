@@ -107,6 +107,9 @@ func (m *uiModel) startHostedRoom() tea.Cmd {
 	diag.Info("ephemeral group room live at %s (max=%d, passcode=%v)", roomAddr, hub.MaxPeers(), hub.HasPasscode())
 
 	cmds := []tea.Cmd{waitForHubEvent(hub), checkCaptureSoftwareCmd(), textarea.Blink}
+	if m.autoLockAfter > 0 {
+		cmds = append(cmds, autoLockTickCmd())
+	}
 	if diag.IsEnabled() && m.t != nil {
 		cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
 	}
@@ -265,7 +268,11 @@ func (m *uiModel) handleRoomJoined(msg roomJoinedMsg) tea.Cmd {
 	}
 
 	m.refreshChatViewport()
+	m.triggerBell()
 	cmds := []tea.Cmd{waitForClientEvent(m.roomClient), checkCaptureSoftwareCmd(), textarea.Blink}
+	if m.autoLockAfter > 0 {
+		cmds = append(cmds, autoLockTickCmd())
+	}
 	if diag.IsEnabled() && m.t != nil {
 		cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
 	}
@@ -275,6 +282,7 @@ func (m *uiModel) handleRoomJoined(msg roomJoinedMsg) tea.Cmd {
 func (m *uiModel) handleHubEvent(ev room.HubEvent) {
 	switch ev.Kind {
 	case room.HubEventJoinRequest:
+		m.triggerBell()
 		m.roomPendingCount = ev.PendingCount
 		lbl, verified, _ := m.roomPeerDisplay(ev.PeerAddress, ev.PeerPubB64)
 		admitHint := ev.PeerAddress[:8]
@@ -326,6 +334,7 @@ func (m *uiModel) handleHubEvent(ev room.HubEvent) {
 		if ev.Env == nil {
 			return
 		}
+		m.triggerBell()
 		lbl, _, mismatch := m.roomPeerDisplay(ev.PeerAddress, ev.PeerPubB64)
 		m.appendChatMessage(lbl, ev.Env.Body, false, mismatch, ev.PeerAddress)
 
@@ -365,6 +374,7 @@ func (m *uiModel) handleClientEvent(ev room.ClientEvent) {
 		if ev.Env == nil {
 			return
 		}
+		m.triggerBell()
 		lbl, _, mismatch := m.roomPeerDisplay(ev.AuthorID, ev.AuthorPubB64)
 		if bytes.Equal(ev.Env.AuthorPub, m.roomHostPub) {
 			lbl += " [HOST]"

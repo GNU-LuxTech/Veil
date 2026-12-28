@@ -23,10 +23,32 @@ import (
 	veiltor "github.com/GNU-LuxTech/Veil/internal/tor"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/cretz/bine/tor"
+	"github.com/mattn/go-isatty"
 )
 
 // detectCaptureAppsFunc is swappable in unit tests to keep session tests deterministic.
 var detectCaptureAppsFunc = screen.DetectCaptureApps
+
+// nowFunc and ringBellFunc are swappable in unit tests for deterministic auto-lock and bell tests.
+var (
+	nowFunc      = time.Now
+	ringBellFunc = defaultRingBell
+)
+
+const autoLockTickInterval = 5 * time.Second
+
+func defaultRingBell() {
+	fd := os.Stdout.Fd()
+	if isatty.IsTerminal(fd) || isatty.IsCygwinTerminal(fd) {
+		_, _ = fmt.Fprint(os.Stdout, "\a")
+	}
+}
+
+func autoLockTickCmd() tea.Cmd {
+	return tea.Tick(autoLockTickInterval, func(time.Time) tea.Msg {
+		return autoLockTickMsg{}
+	})
+}
 
 // checkCaptureSoftwareCmd runs a one-shot non-blocking read-only process check when entering
 // an active session to warn if screen-capture, overlay, or remote-desktop software is running.

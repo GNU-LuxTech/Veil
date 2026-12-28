@@ -194,6 +194,7 @@ Or skip straight past the menu with flags — handy for muscle memory or scripti
 .\veil.exe --connect <address>.onion      # join a 1:1 chat or group room
 .\veil.exe --burner-mode                  # one-time identity, nothing saved to disk
 .\veil.exe --auto-accept --listen         # auto-accept connections & files from saved contacts
+.\veil.exe --auto-lock 5m                 # override idle auto-lock timeout (default 5m, 'off' to disable)
 .\veil.exe --change-passphrase            # rotate master passphrase on vault.key (or use Main Menu)
 .\veil.exe --canary-verify                # verify veil.exe & tor.exe against canary.sha256
 .\veil.exe --canary-update                # re-pin canary.sha256 after verifying an upgrade
@@ -266,7 +267,10 @@ Address matching catches a mismatched `.onion` address automatically, but for a 
 | `/send <path>` | Send a file to the connected 1:1 peer *(in group rooms, text-only for now)* |
 | `/accept` | Accept an incoming file offer |
 | `/reject` | Reject an incoming file offer |
+| `/autolock <dur \| off>` | Configure idle auto-lock (`default 5m`, minimum `30s`, `off` disables) for the `F10` Privacy Curtain |
+| `/bell [on \| off]` | Toggle the taskbar-only ASCII terminal bell (`\a`, zero OS notification leaks; ON by default) |
 | `/exit` | Close the active 1:1 chat or group room, shut down session Tor, scrub chat RAM, and return to the Main Menu (`Esc` also cancels back to the Main Menu while waiting/connecting) |
+| `→` *(while typing `/...`)* | Inline slash-command completion (top border of the Input Box previews matching commands and argument syntax) |
 | `F10` | **Privacy Curtain** — lock active session/room behind master passphrase verification without disconnecting Tor (`3` wrong attempts trigger silent `/panic`; `F10` instant toggle in `--burner-mode`; `F12` panic still works) |
 | `/panic` (`F12`) | Silent emergency RAM wipe (best-effort), clear clipboard & unpinned `Win+V` history (Windows), kill Tor, clear scrollback & exit immediately (preserves encrypted `~/.veil/`) |
 | `/nuke` | Immediate nuclear self-destruct (no confirmation): wipes RAM/clipboard & kills Tor, shreds vault/contacts/canary/Tor logs & deletes `~/.veil/` concurrently with the binary-matrix skull animation & live destruction status feed, auto-clears scrollback & closes the terminal (keep `veil.exe` outside `~/.veil/` so the folder itself can be removed on Windows) |

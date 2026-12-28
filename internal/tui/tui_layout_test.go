@@ -881,3 +881,154 @@ func TestPassiveCaptureSoftwareNoticeRenderedInNoticeBox(t *testing.T) {
 		t.Fatalf("capture notice should not include removed anti-spyware parenthetical:\n%s", view)
 	}
 }
+
+func TestIdleAutoLockEngagesPrivacyCurtain(t *testing.T) {
+	baseTime := time.Date(2026, 12, 28, 23, 30, 0, 0, time.UTC)
+	curTime := baseTime
+	prevNow := nowFunc
+	nowFunc = func() time.Time { return curTime }
+	t.Cleanup(func() { nowFunc = prevNow })
+
+	// Validate ParseAutoLockDuration guardrails.
+	if d, err := ParseAutoLockDuration("off"); err != nil || d != 0 {
+		t.Fatalf("ParseAutoLockDuration(off) = %v, %v", d, err)
+	}
+	if _, err := ParseAutoLockDuration("5s"); err == nil {
+		t.Fatalf("expected error for sub-30s auto-lock duration")
+	}
+	if d, err := ParseAutoLockDuration("2m"); err != nil || d != 2*time.Minute {
+		t.Fatalf("ParseAutoLockDuration(2m) = %v, %v", d, err)
+	}
+
+	m := initialModel(map[string]vault.Contact{}, false)
+	if m.autoLockAfter != DefaultAutoLockDuration {
+		t.Fatalf("expected default autoLockAfter=%s, got %s", DefaultAutoLockDuration, m.autoLockAfter)
+	}
+	m.rootKey = bytes.Repeat([]byte{0x22}, vault.KeySize)
+	m.peerAddress = "aliceonionaddr"
+
+	// Waiting on StateLoading for 6 minutes must NOT auto-lock before a peer connects.
+	m.state = StateLoading
+	m.lastActivityAt = baseTime
+	curTime = baseTime.Add(6 * time.Minute)
+	updated, _ := m.Update(autoLockTickMsg{})
+	m = updated.(uiModel)
+	if m.privacyCurtain {
+		t.Fatalf("auto-lock must not engage during StateLoading wait screen")
+	}
+
+	curTime = baseTime
+	m.lastActivityAt = baseTime
+	m.enterChatReset()
+	updated, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
+	m = updated.(uiModel)
+
+	// Opening chat banner must surface the active 5m auto-lock notice cleanly.
+	if !strings.Contains(m.View(), "Auto-lock active (5m idle") {
+		t.Fatalf("expected active auto-lock indicator in chat welcome banner:\n%s", m.View())
+	}
+
+	// Override to /autolock 1m inside chat.
+	m.textarea.SetValue("/autolock 1m")
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(uiModel)
+	if m.autoLockAfter != time.Minute || cmd == nil {
+		t.Fatalf("expected /autolock 1m to configure 1m timer, got dur=%v cmdNil=%v", m.autoLockAfter, cmd == nil)
+	}
+
+	// After 30s idle, tick must NOT lock yet.
+	curTime = baseTime.Add(30 * time.Second)
+	updated, _ = m.Update(autoLockTickMsg{})
+	m = updated.(uiModel)
+	if m.privacyCurtain {
+		t.Fatalf("auto-lock engaged prematurely at 30s")
+	}
+
+	// After 61s idle, tick MUST engage passphrase-locked Privacy Curtain.
+	curTime = baseTime.Add(61 * time.Second)
+	updated, _ = m.Update(autoLockTickMsg{})
+	m = updated.(uiModel)
+	if !m.privacyCurtain || !m.curtainPassInput.Focused() {
+		t.Fatalf("expected idle auto-lock to engage locked Privacy Curtain at 61s")
+	}
+}
+
+func TestTaskbarBellTriggersAndToggles(t *testing.T) {
+	bells := 0
+	prevBell := ringBellFunc
+	ringBellFunc = func() { bells++ }
+	t.Cleanup(func() { ringBellFunc = prevBell })
+
+	m := initialModel(map[string]vault.Contact{}, false)
+	m.peerAddress = "aliceonionaddr"
+	m.enterChatReset()
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
+	m = updated.(uiModel)
+
+	// Default ON: incoming chat message triggers bell once.
+	updated, _ = m.Update(chatMsg{content: "ping!"})
+	m = updated.(uiModel)
+	if bells != 1 {
+		t.Fatalf("expected 1 bell on incoming chat message, got %d", bells)
+	}
+
+	// /bell off silences future alerts.
+	m.textarea.SetValue("/bell off")
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(uiModel)
+	updated, _ = m.Update(chatMsg{content: "quiet ping"})
+	m = updated.(uiModel)
+	if m.bellEnabled || bells != 1 {
+		t.Fatalf("expected /bell off to silence alerts, got enabled=%v bells=%d", m.bellEnabled, bells)
+	}
+
+	// /bell on re-enables alerts.
+	m.textarea.SetValue("/bell on")
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(uiModel)
+	updated, _ = m.Update(chatMsg{content: "loud ping"})
+	m = updated.(uiModel)
+	if !m.bellEnabled || bells != 2 {
+		t.Fatalf("expected /bell on to resume alerts, got enabled=%v bells=%d", m.bellEnabled, bells)
+	}
+}
+
+func TestInlineSlashCommandHintAndRightArrowCompletion(t *testing.T) {
+	// 1:1 mode hides room-only commands; Room Host mode surfaces /admit.
+	if m1to1 := matchSlashCommands("/ad", false, false); len(m1to1) != 1 || m1to1[0].cmd != "/add" {
+		t.Fatalf("expected only /add for '/ad' in 1:1 mode, got %+v", m1to1)
+	}
+	if mHost := matchSlashCommands("/ad", true, true); len(mHost) != 2 || mHost[0].cmd != "/admit" {
+		t.Fatalf("expected [/admit /add] for '/ad' in Room Host mode, got %+v", mHost)
+	}
+
+	m := initialModel(map[string]vault.Contact{}, false)
+	m.roomMode = true
+	m.roomIsHost = true
+	m.roomMaxPeers = 4
+	m.enterChatReset()
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
+	m = updated.(uiModel)
+
+	// Typing "/ad" displays inline completion hint in Input Box top border with exact 28-row budget.
+	m.textarea.SetValue("/ad")
+	m.textarea.CursorEnd()
+	hintView := m.View()
+	if rows := strings.Count(hintView, "\n") + 1; rows != 28 {
+		t.Fatalf("Input Box with inline slash hint rendered %d rows, want exact 28", rows)
+	}
+	if !strings.Contains(hintView, "/admit") || !strings.Contains(hintView, "→ complete") {
+		t.Fatalf("expected inline slash hint in Input Box top border:\n%s", hintView)
+	}
+
+	// Pressing Right Arrow completes "/ad" -> "/admit " and updates hint to live argument syntax.
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m = updated.(uiModel)
+	if m.textarea.Value() != "/admit " {
+		t.Fatalf("expected Right Arrow completion '/admit ', got %q", m.textarea.Value())
+	}
+	argHintView := m.View()
+	if !strings.Contains(argHintView, "/admit <peer|all>") || !strings.Contains(argHintView, "Admit waiting lobby guest") {
+		t.Fatalf("expected live argument syntax hint after completion:\n%s", argHintView)
+	}
+}
