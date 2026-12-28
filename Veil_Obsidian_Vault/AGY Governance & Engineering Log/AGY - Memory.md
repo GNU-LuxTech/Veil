@@ -35,8 +35,16 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 4 days · 18 entries
-> > [!abstract]- `2026-12-28` · **5 entries**
+> [!example]- **Week 4** · 4 days · 19 entries
+> > [!abstract]- `2026-12-28` · **6 entries**
+> > > [!note]- `23:24` — Logged Post-`v1.0.0` `Decentralized Tor Forum & Sibling Product Exploration` Draft Spec
+> > > - **Category:** Strategy / Spec Update / Vault Structure
+> > > - **Summary:** Captured the long-term strategic brainstorm for a classic Tor/Ed25519 encrypted Forum/BBS sibling product (product separation from Veil's RAM-only messenger, GPLv3 sole-author dual-licensing & third-party PR considerations, open-client vs. managed-hosting/anti-spam monetization analysis, legal hosting research questions, and locked sequencing: ship `Veil v1.0.0-Alpha.6 → v1.0.0` + future GUI first, then explore the forum in its own separate repo) as a `status: draft` vault note and registered it in [[Project Summary]] (Rule 6).
+> > > - **Affected Notes / Files:**
+> > >   - `Core Technical Specifications/Decentralized Tor Forum & Sibling Product Exploration.md` *(new)* — Created `status: draft` exploration note (`authors: [Mattia]`, backlinked to [[Project Summary]]).
+> > >   - `Master Hubs & Overview/Project Summary.md` — Registered [[Decentralized Tor Forum & Sibling Product Exploration]] in Section 2 tree, Section 4 Horizon, and Section 5 Vault Notes Map (Rule 6).
+> > > - **Verification:** Verified Rule 1 frontmatter (`authors: [Mattia]`), Rule 6 registration, exact Week 4 (`4 days · 19 entries`) and `2026-12-28` (`6 entries`) counters, zero broken `[[WikiLinks]]`, and zero mutating Git commands run.
+> > > - **Follow-Ups:** Revisit after `Veil v1.0.0` ships; research legal/hosting implications and community-hub vs. decentralized-feed architecture.
 > > > [!note]- `20:13` — Promoted `Ephemeral Group Rooms & Lobby Architecture` Spec (`#40`) & Synced Docs/Vault Hubs
 > > > - **Category:** Spec Update / Documentation / Project Tracking
 > > > - **Summary:** Created GitHub Issue `#40` (`[Feature] Ephemeral Group Rooms & Lobby Architecture (Star Hub + Ed25519 Author Signatures)`, Milestone `#6` `Refinements & Polish`, Project v2 `#6` `Veil Roadmap`, Status `In Progress`), promoted [[Ephemeral Group Rooms & Lobby Architecture]] from `status: draft` to `status: active` matching the shipped `v1.0.0-Alpha.6` wire/crypto/TUI design, and synchronized root `README.md`, vault [[README]], [[Project Summary]], [[TUI Architecture & Engineering Decisions]], and [[Cryptography & Identity Architecture]] (including honest Star Hub threat-model disclosure).

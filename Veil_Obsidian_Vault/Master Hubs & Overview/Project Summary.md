@@ -111,6 +111,7 @@ Veil_App/
     │   ├── Tor Integration & Verbose Diagnostics.md # Embedded tor.exe, bine control port & -v mode
     │   ├── TUI Architecture & Engineering Decisions.md # 16-state Bubble Tea machine, splash, room lobby UI, file transfer & ADRs
     │   ├── Ephemeral Group Rooms & Lobby Architecture.md # Active Alpha.6 spec: Star Hub + Ed25519 author-signed Tor lobbies (`#40`)
+    │   ├── Decentralized Tor Forum & Sibling Product Exploration.md # Draft post-v1.0.0 brainstorm: separate Tor Forum/BBS sibling product & monetization
     │   └── CI-CD & Release Pipeline.md     # GitHub Actions CI/release workflows, offline PGP & Veil_Website handoff
     ├── Active Development/
     │   ├── AGY - Active Development Memory.md # 5-tier Go/Tor/crypto/TUI work log (with Jul–Sep 2026 backfill)
@@ -223,6 +224,7 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [ ] Multi-platform builds (Linux, macOS, Windows, Android via Termux) *(GitHub `#24`, Milestone `#5`)*
 - [ ] Dedicated Desktop GUI track (`cmd/veil-gui/` + `internal/gui/` sharing `internal/` core) with native `HWND`-owned `WDA_EXCLUDEFROMCAPTURE` screen-capture protection *(future branch)*
 - [ ] `v1.0.0` public release & backwards-compatibility lock *(GitHub `#25`, Milestone `#5`)*
+- [ ] Post-`v1.0.0` sibling product exploration: [[Decentralized Tor Forum & Sibling Product Exploration]] *(separate repository after Veil `v1.0.0`)*
 
 *(Opt-in local session transcripts were deliberately dropped from the roadmap in `1c4e782` to preserve strict zero-persistence for messages.)*
 
@@ -243,6 +245,7 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [[Tor Integration & Verbose Diagnostics]] — Embedded `tor.exe`, `bine` control protocol, `-v` stderr diagnostics, and privacy-by-construction.
 - [[TUI Architecture & Engineering Decisions]] — 16-state Bubble Tea machine, splash screen, centered cards, room lobby UI, feedback wizard, file transfer, slash commands, and ADRs.
 - [[Ephemeral Group Rooms & Lobby Architecture]] — Active `Alpha.6` specification (`#40`) for invite-only Tor lobbies (Star Hub + Ed25519 author-signed messages, optional AEAD knock passcode, `/who`, `/admit`, `/deny`, `/kick`, `/lock`, `/unlock`, guest-to-guest `VEIL-ID-FP-v1`).
+- [[Decentralized Tor Forum & Sibling Product Exploration]] — Draft post-`v1.0.0` exploration of a separate Tor Forum/BBS sibling product (Ed25519 authorship, open-client trust vs. infrastructure monetization, sequencing after Veil `v1.0.0`).
 - [[CI-CD & Release Pipeline]] — GitHub Actions CI/release workflows, offline PGP signing, and `Veil_Website` `--stub` handoff runbook.
 
 ### `Active Development/`
