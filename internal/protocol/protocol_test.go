@@ -362,3 +362,46 @@ func TestFramingVerboseSanitizedMetadataAndDummyCounts(t *testing.T) {
 		t.Fatalf("expected exactly 2 log lines (dummy traffic must not spam log), got %d:\n%s", len(entries), joined)
 	}
 }
+
+func TestPerformHandshakeDetectsHostBusySentinel(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen failed: %v", err)
+	}
+	defer ln.Close()
+
+	srvDone := make(chan struct{})
+	go func() {
+		defer close(srvDone)
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		_ = WriteHostBusy(conn)
+	}()
+
+	_, clientPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("ed25519 keygen failed: %v", err)
+	}
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatalf("dial failed: %v", err)
+	}
+	defer conn.Close()
+
+	res, err := PerformHandshake(conn, false, clientPriv)
+	if res != nil {
+		t.Fatalf("expected nil HandshakeResult when host is busy, got %+v", res)
+	}
+	if !errors.Is(err, ErrHostBusy) {
+		t.Fatalf("expected errors.Is(err, ErrHostBusy), got %v", err)
+	}
+
+	_ = conn.Close()
+	select {
+	case <-srvDone:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("WriteHostBusy server goroutine did not exit cleanly")
+	}
+}

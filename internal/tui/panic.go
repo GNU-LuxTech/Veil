@@ -62,6 +62,7 @@ func wipeModelMemory(m *uiModel) {
 		_ = m.onion.Close()
 		m.onion = nil
 	}
+	m.gate = nil
 	if m.t != nil {
 		veiltor.StopForPanic(m.t)
 		m.t = nil

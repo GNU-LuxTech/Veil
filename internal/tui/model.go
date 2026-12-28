@@ -168,6 +168,7 @@ type uiModel struct {
 	sessionBurner        bool // true when current session overrides myIdentity with a throwaway RAM-only keypair
 	t                    *tor.Tor
 	onion                *tor.OnionService
+	gate                 *onionGate
 	conn                 net.Conn
 	sess                 *protocol.SessionConn
 	peerAddress          string

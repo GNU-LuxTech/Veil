@@ -11,9 +11,11 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/GNU-LuxTech/Veil/internal/diag"
@@ -102,25 +104,68 @@ func createOnionCmd(t *tor.Tor, privateKey ed25519.PrivateKey) tea.Cmd {
 	}
 }
 
-func acceptConnectionCmd(onion *tor.OnionService, privateKey ed25519.PrivateKey) tea.Cmd {
+// onionGate owns the single Accept() loop for a hosted 1:1 onion service.
+// When busy is true (prompt, mismatch warning, or active chat), any extra caller
+// immediately receives protocol.BusySentinel ("VEIL-BUSY-v1") instead of hanging.
+type onionGate struct {
+	busy atomic.Bool
+	ch   chan net.Conn
+}
+
+func newOnionGate(ln net.Listener) *onionGate {
+	g := &onionGate{ch: make(chan net.Conn, 1)}
+	go func() {
+		defer close(g.ch)
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			if !g.busy.CompareAndSwap(false, true) {
+				diag.Info("declined incoming connection — host is already busy in a 1:1 session")
+				go func(c net.Conn) { _ = protocol.WriteHostBusy(c) }(conn)
+				continue
+			}
+			select {
+			case g.ch <- conn:
+			default:
+				g.busy.Store(false)
+				go func(c net.Conn) { _ = protocol.WriteHostBusy(c) }(conn)
+			}
+		}
+	}()
+	return g
+}
+
+func (g *onionGate) release() {
+	if g != nil {
+		g.busy.Store(false)
+	}
+}
+
+func acceptFromGateCmd(gate *onionGate, privateKey ed25519.PrivateKey) tea.Cmd {
 	return func() tea.Msg {
-		conn, err := onion.Accept()
-		if err != nil {
-			return fatalErrorMsg{err: err, context: "Failed to accept connection"}
+		if gate == nil {
+			return fatalErrorMsg{err: errors.New("onion listener gate closed"), context: "Failed to accept connection"}
 		}
-		hs, err := protocol.PerformHandshake(conn, true, privateKey)
-		if err != nil {
-			conn.Close()
-			return fatalErrorMsg{err: err, context: "Handshake failed"}
+		for conn := range gate.ch {
+			hs, err := protocol.PerformHandshake(conn, true, privateKey)
+			if err != nil {
+				_ = conn.Close()
+				diag.Warn("incoming handshake failed (returning to listen): %v", err)
+				gate.release()
+				continue
+			}
+			return incomingConnectionMsg{
+				conn:           conn,
+				sess:           hs.Session,
+				peerAddress:    hs.PeerAddress,
+				sasCode:        hs.SASCode,
+				hexFingerprint: hs.HexFingerprint,
+				peerPubB64:     hs.PeerPubB64,
+			}
 		}
-		return incomingConnectionMsg{
-			conn:           conn,
-			sess:           hs.Session,
-			peerAddress:    hs.PeerAddress,
-			sasCode:        hs.SASCode,
-			hexFingerprint: hs.HexFingerprint,
-			peerPubB64:     hs.PeerPubB64,
-		}
+		return fatalErrorMsg{err: errors.New("onion listener closed"), context: "Failed to accept connection"}
 	}
 }
 
@@ -141,6 +186,13 @@ func dialPeerCmd(t *tor.Tor, targetAddress string, privateKey ed25519.PrivateKey
 		hs, err := protocol.PerformHandshake(conn, false, privateKey)
 		if err != nil {
 			conn.Close()
+			if errors.Is(err, protocol.ErrHostBusy) {
+				diag.Info("peer declined connection — host is busy in another 1:1 session")
+				return fatalErrorMsg{
+					err:     errors.New("the peer is currently busy in another active 1:1 session — try again later"),
+					context: "Host is busy",
+				}
+			}
 			return fatalErrorMsg{err: err, context: "Handshake failed"}
 		}
 		if hs.PeerAddress != targetAddress {

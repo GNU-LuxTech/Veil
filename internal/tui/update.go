@@ -687,9 +687,10 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case onionCreatedMsg:
 			m.onion = msg.onion
+			m.gate = newOnionGate(msg.onion)
 			m.copyStatusMsg = ""
 			m.loadingMsg = "Listening at " + msg.onion.ID + ".onion\nWaiting for connections..."
-			cmds := []tea.Cmd{cmd, acceptConnectionCmd(msg.onion, m.myIdentity)}
+			cmds := []tea.Cmd{cmd, acceptFromGateCmd(m.gate, m.myIdentity)}
 			if diag.IsEnabled() && m.t != nil {
 				cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
 			}
@@ -834,11 +835,13 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.sess = nil
 				}
 				m.conn.Close()
+				m.conn = nil
+				m.gate.release()
 				m.state = StateLoading
 				m.recalcLayout()
 				diag.Info("incoming connection rejected")
 				m.loadingMsg = "Connection rejected.\nListening at " + m.onion.ID + ".onion\nWaiting for connections..."
-				return m, tea.Batch(m.spinner.Tick, acceptConnectionCmd(m.onion, m.myIdentity))
+				return m, tea.Batch(m.spinner.Tick, acceptFromGateCmd(m.gate, m.myIdentity))
 			}
 		}
 		return m, nil
@@ -865,6 +868,15 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 					m.conn.Close()
 					m.conn = nil
+				}
+				if m.onion != nil {
+					_ = m.onion.Close()
+					m.onion = nil
+				}
+				m.gate = nil
+				if m.t != nil {
+					_ = m.t.Close()
+					m.t = nil
 				}
 				m.restoreVaultIdentity()
 				m.state = StateMainMenu
@@ -1018,6 +1030,11 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			if msg.Type == tea.KeyEsc {
+				if m.onion != nil {
+					_ = m.onion.Close()
+					m.onion = nil
+				}
+				m.gate = nil
 				if m.t != nil {
 					m.t.Close()
 					m.t = nil

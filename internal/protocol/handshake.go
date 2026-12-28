@@ -4,19 +4,46 @@
 package protocol
 
 import (
+	"bytes"
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
+	"time"
 
 	"github.com/GNU-LuxTech/Veil/internal/crypto"
 	"github.com/GNU-LuxTech/Veil/internal/diag"
 	"github.com/cretz/bine/torutil"
 	torutil_ed25519 "github.com/cretz/bine/torutil/ed25519"
 )
+
+// BusySentinel is sent by a 1:1 host before closing any extra incoming connection while
+// already handling a prompt or active session (12 bytes — cannot collide with a 128B handshake).
+var BusySentinel = []byte("VEIL-BUSY-v1")
+
+// ErrHostBusy indicates the target 1:1 host is already in another active session or prompt.
+var ErrHostBusy = errors.New("host is busy in another active session")
+
+// WriteHostBusy notifies an extra incoming caller that the 1:1 host is busy and closes conn.
+// On TCP connections it half-closes the write side and drains bounded in-flight bytes briefly
+// so a TCP RST does not discard BusySentinel from the caller's receive buffer.
+func WriteHostBusy(conn net.Conn) error {
+	if conn == nil {
+		return nil
+	}
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	_, err := conn.Write(BusySentinel)
+	if cw, ok := conn.(interface{ CloseWrite() error }); ok {
+		_ = cw.CloseWrite()
+		_, _ = io.CopyN(io.Discard, conn, 256)
+	}
+	_ = conn.Close()
+	return err
+}
 
 // HandshakeResult contains the authenticated peer metadata and initialized encrypted session.
 type HandshakeResult struct {
@@ -68,11 +95,16 @@ func PerformHandshake(conn net.Conn, isServer bool, myIdentity ed25519.PrivateKe
 			return nil, fmt.Errorf("failed to send payload: %w", err)
 		}
 	} else {
-		if _, err := conn.Write(payload); err != nil {
-			return nil, fmt.Errorf("failed to send payload: %w", err)
+		_, writeErr := conn.Write(payload)
+		n, readErr := io.ReadFull(conn, peerPayload)
+		if n >= len(BusySentinel) && bytes.Equal(peerPayload[:len(BusySentinel)], BusySentinel) {
+			return nil, ErrHostBusy
 		}
-		if _, err := io.ReadFull(conn, peerPayload); err != nil {
-			return nil, fmt.Errorf("failed to read peer payload: %w", err)
+		if writeErr != nil {
+			return nil, fmt.Errorf("failed to send payload: %w", writeErr)
+		}
+		if readErr != nil {
+			return nil, fmt.Errorf("failed to read peer payload: %w", readErr)
 		}
 	}
 	diag.Debug("handshake payload exchanged")

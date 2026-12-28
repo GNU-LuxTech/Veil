@@ -8,6 +8,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"testing"
@@ -240,5 +241,93 @@ func TestStartReaderSurfacesTamperedFrameWithoutDrop(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatalf("timed out waiting for tampering warning")
+	}
+}
+
+func TestOnionGateRejectsSecondCallerWhenBusyAndAcceptsAfterRelease(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen failed: %v", err)
+	}
+	defer ln.Close()
+
+	_, hostPriv, _ := ed25519.GenerateKey(rand.Reader)
+	_, peer1Priv, _ := ed25519.GenerateKey(rand.Reader)
+	_, peer2Priv, _ := ed25519.GenerateKey(rand.Reader)
+	_, peer3Priv, _ := ed25519.GenerateKey(rand.Reader)
+
+	gate := newOnionGate(ln)
+
+	// Start listening for Caller 1 via acceptFromGateCmd.
+	accept1Ch := make(chan tea.Msg, 1)
+	go func() {
+		accept1Ch <- acceptFromGateCmd(gate, hostPriv)()
+	}()
+
+	// Caller 1 dials and completes handshake.
+	c1, err := net.DialTimeout("tcp", ln.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatalf("caller 1 dial failed: %v", err)
+	}
+	defer c1.Close()
+
+	hs1, err := protocol.PerformHandshake(c1, false, peer1Priv)
+	if err != nil || hs1 == nil {
+		t.Fatalf("caller 1 handshake failed: %v", err)
+	}
+	var srvMsg1 incomingConnectionMsg
+	select {
+	case raw := <-accept1Ch:
+		var ok bool
+		srvMsg1, ok = raw.(incomingConnectionMsg)
+		if !ok {
+			t.Fatalf("expected incomingConnectionMsg for caller 1, got %T (%v)", raw, raw)
+		}
+		defer srvMsg1.conn.Close()
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for server to accept caller 1")
+	}
+
+	// While Host is busy with Caller 1, Caller 2 must immediately receive ErrHostBusy.
+	c2, err := net.DialTimeout("tcp", ln.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatalf("caller 2 dial failed: %v", err)
+	}
+	defer c2.Close()
+
+	hs2, err := protocol.PerformHandshake(c2, false, peer2Priv)
+	if hs2 != nil || !errors.Is(err, protocol.ErrHostBusy) {
+		t.Fatalf("expected caller 2 to receive ErrHostBusy while host busy, got res=%v err=%v", hs2, err)
+	}
+
+	// Simulate Host rejecting Caller 1 and releasing the gate.
+	_ = srvMsg1.conn.Close()
+	gate.release()
+
+	accept3Ch := make(chan tea.Msg, 1)
+	go func() {
+		accept3Ch <- acceptFromGateCmd(gate, hostPriv)()
+	}()
+
+	// Caller 3 dials after release and must succeed.
+	c3, err := net.DialTimeout("tcp", ln.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatalf("caller 3 dial failed: %v", err)
+	}
+	defer c3.Close()
+
+	hs3, err := protocol.PerformHandshake(c3, false, peer3Priv)
+	if err != nil || hs3 == nil {
+		t.Fatalf("caller 3 handshake failed after gate release: %v", err)
+	}
+	select {
+	case raw := <-accept3Ch:
+		srvMsg3, ok := raw.(incomingConnectionMsg)
+		if !ok {
+			t.Fatalf("expected incomingConnectionMsg for caller 3, got %T (%v)", raw, raw)
+		}
+		_ = srvMsg3.conn.Close()
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for server to accept caller 3 after gate release")
 	}
 }
