@@ -309,6 +309,12 @@ func (m *uiModel) recalcLayout() {
 	passNestedW := max(16, m.cardInnerWidth(passphraseCardWidth)-4)
 	m.passphraseInput.Width = max(12, passNestedW-3)
 	m.joinNickInput.Width = max(12, passNestedW-3)
+	if m.state == StateSessionOptions {
+		optNestedW := max(16, m.cardInnerWidth(sessionOptionsCardWidth)-4)
+		m.roomPassInput.Width = max(12, optNestedW-3)
+	} else {
+		m.roomPassInput.Width = max(12, passNestedW-3)
+	}
 
 	joinNestedW := max(16, m.cardInnerWidth(joinCardWidth)-4)
 	m.textinput.Width = max(12, joinNestedW-3)
@@ -523,25 +529,66 @@ func (m uiModel) renderChatBox() string {
 	chatOuterH := max(6, h-inputOuterH-m.verboseDrawerOuterHeight())
 	innerW := max(20, w-4)
 
-	onionDisplay := shortOnion(m.peerAddress)
-	peerLabel := onionDisplay
-	if m.peerNick != "" {
-		badge := " (unverified)"
-		if m.peerVerified {
-			badge = " [✓ VERIFIED]"
-		}
-		peerLabel = m.peerNick + badge + " (" + onionDisplay + ")"
-	}
 	tailBadge := ""
 	if !m.chatAutoTail {
 		tailBadge = " " + PromptStyle.Render("[PAUSED — End]")
 	}
-	left := TitleStyle.Render("Veil") + " " + verboseInfoStyle.Render(peerLabel) + tailBadge
-	var right string
-	if m.chatFocus == FocusChat {
-		right = InfoStyle.Render("[↑↓/PgUp/PgDn] [Tab] [Esc] input")
+	var left, right string
+	if m.roomMode {
+		maxP := m.roomMaxPeers
+		if m.roomHub != nil {
+			maxP = m.roomHub.MaxPeers()
+		} else if m.roomClient != nil {
+			maxP = m.roomClient.MaxPeers()
+		}
+		count := len(m.roomRoster)
+		if count == 0 {
+			count = 1
+		}
+		roomLabel := fmt.Sprintf("ROOM (%d/%d)", count, maxP)
+		if m.roomIsHost {
+			if m.onion != nil && m.onion.ID != "" {
+				roomLabel += " · " + shortOnion(m.onion.ID)
+			}
+		} else {
+			hostLbl := shortOnion(m.peerAddress)
+			if m.peerNick != "" {
+				hostLbl = m.peerNick
+				if m.peerVerified {
+					hostLbl += " [✓]"
+				}
+			}
+			roomLabel += " · Host: " + hostLbl
+		}
+		extra := ""
+		if m.roomLocked {
+			extra += " " + ErrorStyle.Render("[LOCKED]")
+		}
+		if m.roomIsHost && m.roomPendingCount > 0 {
+			extra += " " + PromptStyle.Render(fmt.Sprintf("[%d PENDING — /who]", m.roomPendingCount))
+		}
+		left = TitleStyle.Render("Veil") + " " + verboseInfoStyle.Render(roomLabel) + extra + tailBadge
+		if m.chatFocus == FocusChat {
+			right = InfoStyle.Render("[↑↓/PgUp/PgDn] [Tab] [Esc] input")
+		} else {
+			right = InfoStyle.Render("[/who] [/help] [F12] panic")
+		}
 	} else {
-		right = InfoStyle.Render("[/help]  [F12] panic")
+		onionDisplay := shortOnion(m.peerAddress)
+		peerLabel := onionDisplay
+		if m.peerNick != "" {
+			badge := " (unverified)"
+			if m.peerVerified {
+				badge = " [✓ VERIFIED]"
+			}
+			peerLabel = m.peerNick + badge + " (" + onionDisplay + ")"
+		}
+		left = TitleStyle.Render("Veil") + " " + verboseInfoStyle.Render(peerLabel) + tailBadge
+		if m.chatFocus == FocusChat {
+			right = InfoStyle.Render("[↑↓/PgUp/PgDn] [Tab] [Esc] input")
+		} else {
+			right = InfoStyle.Render("[/help]  [F12] panic")
+		}
 	}
 
 	header := renderBoxHeader(left, right, innerW)

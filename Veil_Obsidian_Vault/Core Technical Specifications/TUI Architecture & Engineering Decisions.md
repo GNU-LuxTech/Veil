@@ -6,7 +6,7 @@ tags: [veil, tui, bubbletea, architecture, decisions, spec]
 status: active
 ---
 
-Back to [[Project Summary]]. Related: [[Cryptography & Identity Architecture]], [[SAS Verification & TOFU Key Pinning]], [[Tor Integration & Verbose Diagnostics]], [[Important Reminders & Follow-Ups]].
+Back to [[Project Summary]]. Related: [[Cryptography & Identity Architecture]], [[SAS Verification & TOFU Key Pinning]], [[Tor Integration & Verbose Diagnostics]], [[Ephemeral Group Rooms & Lobby Architecture]], [[Important Reminders & Follow-Ups]].
 
 # TUI Architecture & Engineering Decisions
 
@@ -16,7 +16,7 @@ Veil uses a **hybrid CLI/TUI** built on Charm's Bubble Tea (`v1.3.10`), Bubbles 
 
 ## 1. Bubble Tea State Machine (`internal/tui/model.go:AppState`)
 
-All 15 states defined in `internal/tui/` (split cleanly across `styles.go`, `model.go`, `update.go`, `chat.go`, `layout.go`, `view.go`, `commands.go`, `legal.go`, `support.go`, `feedback.go`, and `panic.go` in `#28`–`#37`):
+All 16 states defined in `internal/tui/` (split cleanly across `styles.go`, `model.go`, `update.go`, `chat.go`, `room.go`, `layout.go`, `view.go`, `commands.go`, `legal.go`, `support.go`, `feedback.go`, and `panic.go` in `#28`–`#40`):
 
 | State | Purpose |
 | :--- | :--- |
@@ -24,13 +24,14 @@ All 15 states defined in `internal/tui/` (split cleanly across `styles.go`, `mod
 | `StateCreatePassphrase` | Centered Veil Purple (`#6124DF`) `Create Vault` card (`Step 1/2` → `Step 2/2`) with nested masked input box, `[Ctrl+B]` Burner Mode bypass (`#36`), and bottom-pinned GPLv3 footer; generates Ed25519 keypair, encrypts with Argon2id + XChaCha20-Poly1305 (`vault.key` + `identity.key`). |
 | `StateEnterPassphrase` | Centered Veil Purple `Unlock Vault` card with nested masked input box, `[Ctrl+B]` Burner Mode bypass (`#36`), inline error feedback, and bottom-pinned GPLv3 footer; unlocks existing `~/.veil/vault.key` + `identity.key` into RAM (`m.myIdentity` + `m.vaultIdentity`). |
 | `StateChangePassphrase` | Implemented in M2 (`783da26`), centered in `#32`: 3-step `Change Passphrase` card (`Step 1/3`–`3/3`) via `--change-passphrase` or Main Menu (hidden in `--burner-mode`). Atomically re-wraps `vault.key` without rewriting identity or contacts. |
-| `StateMainMenu` | Centered Veil Purple `Main Menu` card (`BURNER` badge in `--burner-mode`, compact single-line Veil-styled list, bottom-pinned GPLv3 footer): **Host a Chat**, **Join a Chat**, **Change Master Passphrase**, **License**, **Feedback**, and **Support Veil**. |
+| `StateMainMenu` | Centered Veil Purple `Main Menu` card (`BURNER` badge in `--burner-mode`, compact single-line Veil-styled list, bottom-pinned GPLv3 footer): **Host a Chat (Listen)**, **Host a Room (Lobby)** (`#40`), **Join a Chat (Connect)**, **Change Master Passphrase**, **License**, **Feedback**, and **Support Veil**. |
 | `StateInputAddress` | Centered Veil Purple `Join a Chat` card (`~68` cols) containing nested `Saved Contacts` list (bounded height, `shortOnion()` descriptions) and `.onion` address input box toggled via `Tab` (`#6124DF` active vs `241` dim), plus a centered `Save Contact` overlay on `Ctrl+S`. |
-| `StateSessionOptions` | Centered Veil Purple pre-launch modal (`#36`) shown on **Host** (`Main Menu → Session Options → Host`) and after picking a target on **Join** (`Main Menu → Join → Session Options → Connect`). Lets interactive/double-click users toggle `[ ] Verbose (-v)`, `[ ] Auto-Accept`, and `[ ] Burner` (throwaway RAM-only session keypair; locked ON if already in global burner mode) with `←/→`, `Space`, `Enter`, `Esc`, and a dynamic helper hint. |
-| `StateLoading` | Spinner + status text while bootstrapping Tor, creating the onion service (backed by a single-goroutine `onionGate` accept loop in `#38` that immediately answers extra callers with `protocol.BusySentinel` `"VEIL-BUSY-v1"` once busy), or dialing/handshaking a peer. On host wait (`m.isServer && m.onion != nil`), pressing `c` safely copies the `.onion` address with Windows anti-history & anti-cloud clipboard flags. |
-| `StatePrompt` | Listener acceptance gate (`INCOMING CONNECTION FROM: <peer> — Accept? [y/n]`). Sends `0x01` on `y`, `0x00` on `n`/`Esc` and releases `m.gate` so subsequent callers can connect while keeping extra concurrent callers rejected with `"Host is busy"` (`#38`). |
-| `StateKeyMismatchWarning` | Hard security warning when a peer's Ed25519 public key differs from the pinned `PubKey` in `contacts.json`. Defaults to abort (`[y/N]`). |
-| `StateChat` | Framed 3-box Lipgloss layout (`#27`): top Chat Box (`#4A3A7A` passive / `#6124DF` focused) with internal `Veil` + peer header, subtle `───` divider, right-aligned `[/help] [F12] panic` hint, and soft-wrapped scrollable `viewport` (`chatAutoTail`); compact 3-row middle Input Box (`> ` prompt, `1` inner line); optional bottom Diagnostics Box. `Tab`/`Shift+Tab` cycles `Input → Chat → Diagnostics` (`Esc` returns to `Input`). Interactive SAS modal overlays centered on top. |
+| `StateSessionOptions` | Centered Veil Purple pre-launch modal (`#36`, extended in `#40`) shown on **Host** (`Main Menu → Session Options → Host`), **Host a Room (Lobby)** (`Main Menu → Host Room Options`), and after picking a target on **Join** (`Main Menu → Join → Session Options → Connect`). Lets interactive users toggle `[ ] Verbose (-v)`, `[ ] Auto-Accept`, and `[ ] Burner` (locked ON if already in global burner mode) with `←/→`, `Space`, `Enter`, `Esc`. In **Host Room Options** mode, adds two additional `Tab`-focusable rows: `Max Participants` (`< 2–8 >`) and an optional masked `Room Passcode` (verified inside AEAD via `VEIL-ROOM-KNOCK-v1`). |
+| `StateLoading` | Spinner + status text while bootstrapping Tor, creating the onion service (backed by a single-goroutine `onionGate` accept loop in `#38` that answers extra 1:1 callers with `protocol.BusySentinel` `"VEIL-BUSY-v1"`, or a multi-peer `room.Hub` in `#40` that answers full/locked callers with `protocol.FullSentinel` `"VEIL-FULL-v1"`), or dialing/handshaking a peer. On host wait (`m.isServer && m.onion != nil`), pressing `c` safely copies the `.onion` address with Windows anti-history & anti-cloud clipboard flags. |
+| `StatePrompt` | 1:1 Listener acceptance gate (`INCOMING CONNECTION FROM: <peer> — Accept? [y/n]`). Sends AEAD `protocol.SendSessionDecision` (`accepted: true/false`, upgraded from raw 1-byte `0x01`/`0x00` in `#40`) and releases `m.gate` on rejection while keeping extra concurrent callers rejected with `"Host is busy"` (`#38`). |
+| `StateRoomKnock` | Centered Veil Purple masked passcode card (`#40`, `LOCKED LOBBY` badge) automatically shown to Guests when a dialed host advertises `ModeRoom` with `knock_required: true` inside AEAD `SessionHello`. Hashes the entered passcode client-side (`VEIL-ROOM-KNOCK-v1`), submits it inside AEAD `MsgTypeRoomKnock`, and cancels cleanly to `StateMainMenu` on `Esc`. |
+| `StateKeyMismatchWarning` | Hard security warning when a peer's (or room host's) Ed25519 public key differs from the pinned `PubKey` in `contacts.json`. Defaults to abort (`[y/N]`). |
+| `StateChat` | Framed 3-box Lipgloss layout (`#27`, extended in `#40`): top Chat Box (`#4A3A7A` passive / `#6124DF` focused) with internal `Veil` + peer header (or `ROOM (N/M)`, Host label, `[LOCKED]`, `[N PENDING — /who]` in group rooms), subtle `───` divider, right-aligned `[/help] [F12] panic` (or `[/who] [/help] [F12] panic`) hint, and soft-wrapped scrollable `viewport` (`chatAutoTail`); compact 3-row middle Input Box (`> ` prompt, `1` inner line); optional bottom Diagnostics Box. `Tab`/`Shift+Tab` cycles `Input → Chat → Diagnostics` (`Esc` returns to `Input`). Interactive SAS modal overlays centered on top (displaying pairwise `VEIL-SAS-v1` for 1:1/Host or deterministic `VEIL-ID-FP-v1` for fellow room guests). |
 | `StateFatalError` | Red-bordered (`196`) framed session box displaying fatal error details above the optional Diagnostics drawer; `Esc` closes Tor and returns to `StateMainMenu`. |
 | `StateLicense` | Framed, scrollable GPLv3 license, redistribution summary, §15–16 warranty disclaimer, and `contact@gnuluxtech.com` viewer reachable from Main Menu's `License` item (`Esc`/`q`/`Enter` returns to menu). |
 | `StateSupport` | Framed, scrollable voluntary support viewer reachable from Main Menu's `Support Veil` item showing GitHub Sponsors, Monero (`XMR`), Bitcoin (`BTC`), and Lightning (`gnuluxtech@cake.cash`) with `[1]`–`[4]` safe Win+V-excluded copy hotkeys (`Esc`/`q`/`Enter` returns to menu). |
@@ -40,8 +41,10 @@ All 15 states defined in `internal/tui/` (split cleanly across `styles.go`, `mod
 
 | Flag | Behavior |
 | :--- | :--- |
-| `--listen` | Fast-tracks to host mode (skips splash & main menu; still prompts passphrase unless `--burner-mode`). |
-| `--connect <address>` | Fast-tracks to dial mode (validates address doesn't start with `-`; skips splash & main menu; prompts passphrase unless `--burner-mode`). |
+| `--listen` | Fast-tracks to 1:1 host mode (skips splash & main menu; still prompts passphrase unless `--burner-mode`). |
+| `--room` | Fast-tracks to Ephemeral Group Room Host mode (`2–8` participants, skips splash & main menu; prompts passphrase unless `--burner-mode`). |
+| `--max-peers <2-8>` | Sets the maximum participant cap (including Host, default `8`) when using `--room`. |
+| `--connect <address>` | Fast-tracks to dial mode (auto-detects 1:1 vs. Group Room via AEAD `SessionHello`; skips splash & main menu; prompts passphrase unless `--burner-mode`). |
 | `--burner-mode` | Generates a random RAM-only Ed25519 keypair, skips `identity.key` read/write and passphrase screens. |
 | `--auto-accept` | Auto-accepts incoming connections and file offers from **saved contacts only** (`m.peerNick != ""`). |
 | `--quiet` | Suppresses `StateSplash` on interactive launches. |
@@ -96,14 +99,19 @@ Implemented in `c6e539c` (`2026-08-14`), reusing the active encrypted AEAD strea
 | `/help` | Implemented | Lists available in-session commands |
 | `/feedback` | Implemented | Prints local bug report, feature idea & private security disclosure channels (directing users to Main Menu → `Feedback` for the guided builder) |
 | `/clear [diag \| all]` | Implemented | Clears local Chat Box (`/clear`), `-v` diagnostics log buffer (`/clear diag`), or both (`/clear all`) without notifying the peer; re-anchors any live file transfer bar at index `0` |
-| `/sas`, `/verify` | Implemented | Opens interactive NATO SAS & hex fingerprint modal |
+| `/sas [peer]`, `/verify [peer]` | Implemented | Opens interactive NATO SAS modal (`VEIL-SAS-v1` for 1:1/Host; `VEIL-ID-FP-v1` identity fingerprint for fellow room guests) |
+| `/who` | Implemented | *(Group Rooms)* Lists active room members (nickname, short `.onion`, fingerprint, TOFU status) and pending Host lobby requests |
+| `/admit <peer \| all>` | Implemented | *(Group Room Host)* Admits a waiting guest (by nickname or `.onion` prefix) or all pending guests into the room |
+| `/deny <peer>` | Implemented | *(Group Room Host)* Rejects a waiting guest from the lobby via AEAD `SessionDecision(false)` |
+| `/kick <peer>` | Implemented | *(Group Room Host)* Disconnects an active participant and broadcasts a Host-signed `kicked` roster update |
+| `/lock`, `/unlock` | Implemented | *(Group Room Host)* Locks/unlocks the lobby so new callers receive immediate `VEIL-FULL-v1` rejection |
 | `/verbose on \| off` | Implemented | Explicitly turns live verbose diagnostics ON (opens drawer + refreshes Tor hops, never closes it) or OFF (closes drawer); bare `/verbose` prints usage locally. `Ctrl+L` strictly hides/shows the drawer container while active; `Tab` focuses drawer in chat. |
 | `/circuit [all]` | Implemented | Read-only compact 1-line Tor circuit snapshot prioritizing active `HS_*_REND`/`HS_SERVICE_INTRO` circuits + 1-line background summary (`all` dumps every built circuit) without altering verbose or drawer state |
-| `/copy` | Implemented | Copies own `.onion` address safely (Windows `CanIncludeInClipboardHistory=0`, `CanUploadToCloudClipboard=0`, `ExcludeClipboardContentFromMonitorProcessing`) |
-| `/copy peer` | Implemented | Copies active peer's `.onion` address safely with the same privacy flags |
-| `/add <name>` | Implemented | Saves current peer (with current `peerPubB64` & `peerVerified`) to `contacts.json` |
+| `/copy` | Implemented | Copies own `.onion` address (or hosted/joined room `.onion`) safely (Windows `CanIncludeInClipboardHistory=0`, `CanUploadToCloudClipboard=0`, `ExcludeClipboardContentFromMonitorProcessing`) |
+| `/copy peer` | Implemented | Copies active 1:1 peer's `.onion` address safely with the same privacy flags |
+| `/add <name>` / `/add <peer> <name>` | Implemented | Saves current 1:1 peer (or targeted room member) with pinned Ed25519 `PubKey` to encrypted `contacts.json` |
 | `/remove <name>` | Implemented | Removes contact by nickname |
-| `/send <path>` | Implemented | Sends encrypted file offer to peer |
+| `/send <path>` | Implemented | Sends encrypted file offer to 1:1 peer (in group rooms, prints `"File transfers in group rooms coming soon — use 1:1 mode for /send."`) |
 | `/accept` | Implemented | Accepts pending incoming file offer |
 | `/reject` | Implemented | Rejects pending incoming file offer |
 | `/panic` (`F12`) | Implemented | Silent best-effort RAM wipe, empties active clipboard + unpinned `Win+V` history (Windows), kills Tor, clears scrollback & exits immediately (preserves `~/.veil/`) |
@@ -129,4 +137,4 @@ Implemented in `c6e539c` (`2026-08-14`), reusing the active encrypted AEAD strea
 - **Fixed (`2026-09`):** Launching `veil.exe` directly (double-clicking instead of terminal) showed the splash screen, but choosing Host left the screen black after `"Starting Tor daemon (may take 30-60s)..."`. Resolved and verified working both via double-click and terminal invocation prior to `-v` work.
 - **Historical panic screenshot (`2026-08-23`):** Early `.\veil.exe --listen` session experienced `Error: program was killed: program experienced a panic` during SAS/TOFU iteration (artifact preserved in conversation storage; resolved before `c73bbec` / subsequent testing).
 - **Resolved (`2026-12-26`, M2):** `--change-passphrase` and `StateChangePassphrase` are now fully wired via both CLI flag and Main Menu.
-- **Fixed (`2026-12-28`, `#38`):** Previously, a second peer dialing a host that was already in a prompt, key-mismatch warning, or active 1:1 session hung silently in the OS TCP backlog because `onion.Accept()` was only invoked once. Replaced single-call accept with `onionGate` (`internal/tui/commands.go`) and a 12-byte `protocol.BusySentinel` (`"VEIL-BUSY-v1"`, zero crypto CPU cost, TCP `CloseWrite` + bounded drain) so extra callers immediately receive a clean `"Host is busy"` error screen. Multi-peer ephemeral group rooms are tracked separately in [[Ephemeral Group Rooms & Lobby Architecture]] (candidate for `v1.0.0-Alpha.6`).
+- **Fixed (`2026-12-28`, `#38`) & Extended (`#40`):** Previously, a second peer dialing a host that was already in a prompt, key-mismatch warning, or active 1:1 session hung silently in the OS TCP backlog because `onion.Accept()` was only invoked once. Replaced single-call accept with `onionGate` (`internal/tui/commands.go`) and a 12-byte `protocol.BusySentinel` (`"VEIL-BUSY-v1"`, zero crypto CPU cost, TCP `CloseWrite` + bounded drain) so extra callers immediately receive a clean `"Host is busy"` error screen. Multi-peer ephemeral group rooms (`room.Hub`, `VEIL-FULL-v1`, `StateRoomKnock`) are now implemented in `#40` — see [[Ephemeral Group Rooms & Lobby Architecture]].

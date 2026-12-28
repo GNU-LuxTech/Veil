@@ -16,7 +16,7 @@
 ![Platform](https://img.shields.io/badge/Platform-Windows-0078D6?logo=windows&logoColor=white)
 ![Status](https://img.shields.io/badge/Status-Experimental-orange.svg)
 
-**Veil is a peer-to-peer, terminal-native messaging app with no accounts, no servers, and no message history.** Two people, two `.onion` addresses, one live encrypted session — and when it ends, there's nothing left behind to find.
+**Veil is a peer-to-peer, terminal-native messaging app with no accounts, no servers, and no message history.** Direct 1:1 sessions and ephemeral RAM-only group rooms (`2–8` participants) over Tor `.onion` addresses — and when a session ends, there's nothing left behind to find.
 
 > ⚠️ **Experimental, unaudited, personal project.** Veil is built on well-regarded cryptographic primitives, but the implementation hasn't been independently reviewed. Read [Security Model](#security-model) before relying on it for anything that matters.
 
@@ -72,6 +72,7 @@ YOU: /add sam
 - 🗣️ **Manual identity verification (SAS).** `/sas` gives both sides a matching 4-word NATO phonetic code and hex fingerprint — the same idea as Signal's safety numbers. Read it aloud on another channel; if it matches, you have a mathematical guarantee there's no one in the middle.
 - 📌 **Trust-on-first-use key pinning.** Once you verify or save a contact, Veil pins their actual Ed25519 key, not just their address. Reconnect later and the key doesn't match what's pinned, and you get a hard security warning before you can proceed.
 - 👋 **You have to answer the door.** Veil is session-based, not store-and-forward. An incoming connection shows you exactly who's calling — by address, or by nickname if you've saved them — and waits for `y` or `n`. Nothing is exchanged until you accept (or `--auto-accept` does it for known contacts only).
+- 🏛️ **Ephemeral Group Rooms & Lobbies (`2–8` peers).** Host an invite-only, RAM-only lobby directly on your own `.onion` (`Host a Room (Lobby)` or `--room`) with optional AEAD knock passcodes, Host moderation (`/who`, `/admit`, `/deny`, `/kick`, `/lock`, `/unlock`), per-message Ed25519 author signatures (`VEIL-ROOM-MSG-v1`) so nobody—not even a compromised Host—can forge or replay messages, and guest-to-guest `/sas <peer>` + `/add <peer> <nick>` TOFU verification. When the Host leaves or triggers `/panic`/`/nuke`, the room evaporates immediately.
 - 📁 **In-session file transfer.** `/send <path>` streams a file to your connected peer over the same encrypted channel, with a live progress bar, speed, and ETA.
 - 🕵️ **Nothing survives the session.** Chat messages live in RAM for the duration of the chat and are never written to disk. Close the session, and the conversation is gone — nothing to seize, nothing to leak.
 - 🗝️ **Your identity persists, protected by a passphrase.** Your private key survives across launches (so people can actually reach you twice), encrypted at rest with Argon2id + XChaCha20-Poly1305 behind a master passphrase you choose on first run.
@@ -117,10 +118,11 @@ sequenceDiagram
     A->>B: ephemeral X25519 pubkey + Ed25519 identity + signature
     B->>A: ephemeral X25519 pubkey + Ed25519 identity + signature
     Note over A,B: Each side verifies the signature,<br/>derives directional keys via ECDH → HKDF-SHA256,<br/>and confirms the peer's .onion address from their Ed25519 key
-    Note over B: "Incoming connection from peer. Accept? (y/n)"
-    B-->>A: 0x01 accept / 0x00 reject
+    B->>A: AEAD SessionHello (1:1 or Room, max_peers, knock_required)
+    Note over B: 1:1: "Accept? (y/n)" · Room: verify optional knock passcode & /admit
+    B-->>A: AEAD SessionDecision (accepted / reason)
     alt accepted
-        Note over A,B: XChaCha20-Poly1305 session begins.<br/>Messages live in RAM only.
+        Note over A,B: Padded XChaCha20-Poly1305 session begins.<br/>Messages live in RAM only.
     else rejected
         Note over A: Connection closed
     end
@@ -181,13 +183,15 @@ Run it with no arguments for the splash screen and interactive menu:
 .\veil.exe
 ```
 
-Use the arrow keys to choose **Host a Chat** or **Join a Chat**.
+Use the arrow keys to choose **Host a Chat (Listen)**, **Host a Room (Lobby)**, or **Join a Chat (Connect)**.
 
 Or skip straight past the menu with flags — handy for muscle memory or scripting:
 
 ```powershell
-.\veil.exe --listen                       # host a chat
-.\veil.exe --connect <address>.onion      # join a chat
+.\veil.exe --listen                       # host a 1:1 chat
+.\veil.exe --room                         # host an Ephemeral Group Room (2-8 peers)
+.\veil.exe --room --max-peers 4           # host a room capped at 4 participants
+.\veil.exe --connect <address>.onion      # join a 1:1 chat or group room
 .\veil.exe --burner-mode                  # one-time identity, nothing saved to disk
 .\veil.exe --auto-accept --listen         # auto-accept connections & files from saved contacts
 .\veil.exe --change-passphrase            # rotate master passphrase on vault.key (or use Main Menu)
@@ -202,7 +206,7 @@ Or skip straight past the menu with flags — handy for muscle memory or scripti
 .\veil.exe --help                         # full flag & command reference
 ```
 
-`--burner-mode` and `--auto-accept` can be combined with `--listen` or `--connect`.
+`--burner-mode` and `--auto-accept` can be combined with `--listen`, `--room`, or `--connect`.
 
 ### First run
 
@@ -215,11 +219,18 @@ The first time you launch Veil (outside of `--burner-mode`), it asks you to crea
 3. Press `c` to copy your `.onion` address safely (on Windows, tagged to stay out of `Win+V` Clipboard History and Cloud Clipboard), then share it out of band
 4. When they connect, you'll see `INCOMING CONNECTION FROM: <address or nickname>` — press `y` to accept, `n` to reject (unless `--auto-accept` and they're already a saved contact)
 
-### Joining a chat
+### Joining a chat or group room
 
 1. `.\veil.exe --connect <address>.onion` (or select **Join a Chat** and paste, or pick a saved contact)
 2. If you have saved contacts, `Tab` toggles focus between the contacts list and the address input box
-3. Wait for the host to accept
+3. Veil automatically detects whether the host is running a **1:1 session** or a **Group Room** via AEAD `SessionHello`. If the room requires a knock passcode, Veil prompts you inside a masked card before waiting for the Host to `/admit` you.
+
+### Hosting an Ephemeral Group Room (Lobby)
+
+1. Select **Host a Room (Lobby)** from the Main Menu (to configure `Max Participants` `2–8`, flags, and an optional masked knock passcode) or run `.\veil.exe --room --max-peers 6`
+2. Once Tor boots, the room opens live right away — run `/copy` to share your `.onion` address safely
+3. Guests dial your `.onion` with normal **Join a Chat** / `--connect`; admit or reject incoming requests with `/admit <peer|all>` or `/deny <peer>`, inspect members with `/who`, remove participants with `/kick <peer>`, or freeze entry with `/lock` / `/unlock`
+4. Close the session (or press `F12` `/panic`) and the entire room evaporates from RAM immediately
 
 ### Verifying a peer's identity (SAS)
 
@@ -240,14 +251,19 @@ Address matching catches a mismatched `.onion` address automatically, but for a 
 | `/license` | Display the GNU GPLv3 copyright, redistribution, contact, and NO WARRANTY notice locally |
 | `/feedback` | Display bug report, feature idea & private security disclosure channels locally (use Main Menu → **Feedback** for the guided builder) |
 | `/support` | Display voluntary support & donation channels (GitHub Sponsors, XMR, BTC, Lightning) locally |
-| `/sas`, `/verify` | Show the NATO SAS code & fingerprint for manual identity verification |
+| `/sas [peer]`, `/verify [peer]` | Show the NATO SAS code & fingerprint (`VEIL-SAS-v1` for 1:1 / Room Host; `VEIL-ID-FP-v1` identity fingerprint for fellow room guests) |
+| `/who` | *(Group Rooms)* List active room members, short fingerprints, TOFU status & pending lobby requests |
+| `/admit <peer \| all>` | *(Group Room Host)* Admit a waiting guest (by nickname or `.onion` prefix) or all pending guests |
+| `/deny <peer>` | *(Group Room Host)* Reject a waiting guest from your room lobby |
+| `/kick <peer>` | *(Group Room Host)* Remove an active participant and broadcast a Host-signed roster update |
+| `/lock`, `/unlock` | *(Group Room Host)* Lock or unlock your room against new callers (`VEIL-FULL-v1`) |
 | `/verbose on \| off` | Turn live verbose diagnostics on or off (`Ctrl+L` strictly hides/shows the drawer container while active; `Tab` focuses drawer to scroll) |
 | `/circuit [all]` | Print a compact read-only snapshot of your active Tor session circuit hops (`all` lists every built Tor circuit) without changing verbose state |
-| `/copy` | Copy your `.onion` address safely (excluded from Windows `Win+V` & Cloud Clipboard) |
-| `/copy peer` | Copy the active peer's `.onion` address safely (excluded from Windows `Win+V` & Cloud Clipboard) |
-| `/add <nickname>` | Save the current peer to your local contacts |
+| `/copy` | Copy your `.onion` address (or active room `.onion`) safely (excluded from Windows `Win+V` & Cloud Clipboard) |
+| `/copy peer` | Copy the active 1:1 peer's `.onion` address safely (excluded from Windows `Win+V` & Cloud Clipboard) |
+| `/add <nickname>` / `/add <peer> <nick>` | Save the current 1:1 peer (or targeted room member) to your encrypted local contacts |
 | `/remove <nickname>` | Delete a saved contact by nickname |
-| `/send <path>` | Send a file to the connected peer |
+| `/send <path>` | Send a file to the connected 1:1 peer *(in group rooms, text-only for now)* |
 | `/accept` | Accept an incoming file offer |
 | `/reject` | Reject an incoming file offer |
 | `/panic` (`F12`) | Silent emergency RAM wipe (best-effort), clear clipboard & unpinned `Win+V` history (Windows), kill Tor, clear scrollback & exit immediately (preserves encrypted `~/.veil/`) |
@@ -290,6 +306,7 @@ Veil is built on standard, well-regarded primitives — Ed25519, X25519 (ECDH), 
 
 **What it does *not* (yet) protect against:**
 
+- **Group Room Host visibility & moderation (Star Hub topology).** In Ephemeral Group Rooms, the Host acts as an active Star Hub rather than a blind server: every message is signed by its author's Ed25519 key (`VEIL-ROOM-MSG-v1`) with monotonic `(joinEpoch, seq)` anti-replay checks so **even a compromised Host cannot forge or replay messages**, and roster updates are Host-signed (`VEIL-ROOM-ROSTER-v1`). However, the Host sees room plaintext (as a participant), sees every member's `.onion` identity, controls admission/delivery (can withhold messages or kick peers), and terminates the room on exit. Only join rooms hosted by someone you trust to moderate the lobby.
 - **Traffic analysis resistance (improved, not absolute).** Veil pads chat/control frames to `512`-byte buckets, file chunks to fixed `32 KiB` frames, and injects randomized-jitter dummy cover frames (`3s`–`12s`). This obscures message sizes and casual burst timing, but does **not** guarantee full constant-rate anonymity against a global passive adversary watching both endpoints.
 - **Windows Clipboard History & Cloud Clipboard.** `/panic` empties the active clipboard and calls WinRT `Clipboard.ClearHistory()`, and in-app copy (`c` / `/copy` / `/copy peer`) sets Windows privacy flags (`CanIncludeInClipboardHistory=0`, `CanUploadToCloudClipboard=0`, `ExcludeClipboardContentFromMonitorProcessing`). However, **pinned** `Win+V` entries are preserved by Windows, anything already synced to Cloud Clipboard before `/panic` cannot be recalled, and highlighting text manually inside Windows Terminal (`Ctrl+C`) bypasses Veil's privacy flags. Disabling Windows Clipboard History and Cloud Clipboard is recommended for sensitive sessions.
 - **Endpoint compromise.** If your device is compromised while a session is active, your messages are readable in memory, same as any application.
@@ -352,7 +369,8 @@ Veil is a work in progress, built as a hands-on way to learn Go alongside the pr
 - [x] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `/verbose on | off`, `/circuit [all]`, `Ctrl+L` hide/show; apparent IP omitted)
 - [x] Framed 3-box TUI session layout with 3-pane `Tab` focus cycle (`Input → Chat → Diagnostics`), pulsing standby splash, centered pre-session cards & Host/Join Session Options (`[Ctrl+B]` burner shortcut)
 - [x] Immediate `/nuke` self-destruct (concurrent `~/.veil/` shredding with binary-matrix skull & live feed), local `/clear [diag | all]`, 1:1 `"Host is busy"` gate, GPLv3 legal/feedback/support viewers & modular `cmd/veil/` + `internal/` Go workspace
-- [ ] Ephemeral Group Rooms & Lobby (draft spec) and ongoing manual-testing polish
+- [x] Ephemeral Group Rooms & Lobby (`2–8` peer Star Hub + Ed25519 author signatures, Host-signed rosters, optional AEAD knock passcode, guest-to-guest `/sas` & `/add`, `/who`, `/admit`, `/deny`, `/kick`, `/lock`, `/unlock`, Main Menu `Host a Room (Lobby)` & `--room` / `--max-peers` flags)
+- [ ] Ongoing manual-testing UX/TUI polish & pre-`v1.0.0` refinements
 
 **Horizon — Road to `v1.0.0` (Unscheduled, Subject to Change):**
 

@@ -204,7 +204,9 @@ func (m uiModel) renderSessionOptionsCard() string {
 		hint    string
 	}
 	autoHint := "Auto-accept incoming connections & file offers from saved contacts."
-	if !m.isServer {
+	if m.roomMode && m.isServer {
+		autoHint = "Auto-admit saved contacts (without key mismatches) into the room."
+	} else if !m.isServer {
 		autoHint = "Auto-accept incoming file offers from saved contacts."
 	}
 	burnerHint := "Use a throwaway RAM-only .onion identity for this session."
@@ -231,6 +233,7 @@ func (m uiModel) renderSessionOptionsCard() string {
 		},
 	}
 
+	flagsFocused := !m.roomMode || !m.isServer || m.roomOptFocus == 0
 	pills := make([]string, len(opts))
 	for i, o := range opts {
 		box := "[ ]"
@@ -239,7 +242,7 @@ func (m uiModel) renderSessionOptionsCard() string {
 		}
 		text := box + " " + o.label
 		switch {
-		case i == m.optCursor:
+		case flagsFocused && i == m.optCursor:
 			pills[i] = optSelectedStyle.Render(text)
 		case o.locked:
 			pills[i] = optLockedStyle.Render(text)
@@ -262,11 +265,23 @@ func (m uiModel) renderSessionOptionsCard() string {
 	if cursor < 0 || cursor >= len(opts) {
 		cursor = 0
 	}
-	hintLine := InfoStyle.Copy().Width(innerW).Render("▸ " + opts[cursor].hint)
+	hintText := opts[cursor].hint
+	if m.roomMode && m.isServer {
+		switch m.roomOptFocus {
+		case 1:
+			hintText = "Adjust maximum participants (2–8, including you as host) with ←/→."
+		case 2:
+			hintText = "Optional knock passcode checked inside AEAD (leave blank for open lobby)."
+		}
+	}
+	hintLine := InfoStyle.Copy().Width(innerW).Render("▸ " + hintText)
 
 	title := "Host Session Options"
 	intro := "Configure options before starting your onion service:"
-	if !m.isServer {
+	if m.roomMode && m.isServer {
+		title = "Host Room Options"
+		intro = "Configure your ephemeral Tor lobby (Star Hub · Ed25519 author-signed):"
+	} else if !m.isServer {
 		title = "Join Session Options"
 		targetLabel := shortOnion(m.peerAddress)
 		if c := vault.LookupContact(m.contacts, m.peerAddress); c != nil {
@@ -278,22 +293,51 @@ func (m uiModel) renderSessionOptionsCard() string {
 	badge := ""
 	if m.optBurner || m.burnerMode {
 		badge = splashBurnerBadgeStyle.Render("BURNER")
+	} else if m.roomMode && m.isServer {
+		badge = InfoStyle.Render("ROOM LOBBY")
 	}
 
-	body := strings.Join([]string{
+	bodyParts := []string{
 		lipgloss.NewStyle().Width(innerW).Render(intro),
 		"",
 		optRow,
-		"",
 		hintLine,
-	}, "\n")
+	}
+	footerHint := "[←→] select · [Space] toggle · [Enter] start · [Esc] back"
+
+	if m.roomMode && m.isServer {
+		maxVal := fmt.Sprintf("◀  %d peers  ▶", m.roomMaxPeers)
+		var maxPill string
+		if m.roomOptFocus == 1 {
+			maxPill = optSelectedStyle.Render(maxVal)
+		} else {
+			maxPill = optCheckedStyle.Render(maxVal)
+		}
+		maxLabel := InfoStyle.Render("Max Participants (2–8):")
+		if m.roomOptFocus == 1 {
+			maxLabel = verboseInfoStyle.Render("Max Participants (2–8):")
+		}
+		maxRow := renderBoxHeader(maxLabel, maxPill, innerW)
+
+		passLabel := InfoStyle.Render("Room Passcode (optional, blank = open lobby):")
+		if m.roomOptFocus == 2 {
+			passLabel = verboseInfoStyle.Render("Room Passcode (optional, blank = open lobby):")
+		}
+		bodyParts = append(bodyParts,
+			"",
+			maxRow,
+			passLabel,
+			renderNestedInputBox(m.roomPassInput.View(), innerW, m.roomOptFocus == 2),
+		)
+		footerHint = "[Tab] section · [←→/Space] adjust · [Enter] host room · [Esc] back"
+	}
 
 	return m.renderCenteredCard(
 		sessionOptionsCardWidth,
 		title,
 		badge,
-		body,
-		"[←→] select · [Space] toggle · [Enter] start · [Esc] back",
+		strings.Join(bodyParts, "\n"),
+		footerHint,
 	)
 }
 
@@ -360,6 +404,9 @@ func (m uiModel) View() string {
 	case StateFeedback:
 		return m.renderFeedbackCard()
 
+	case StateRoomKnock:
+		return m.renderRoomKnockCard()
+
 	case StateInputAddress:
 		return m.renderJoinCard()
 
@@ -399,6 +446,10 @@ func (m uiModel) View() string {
 		chatView := lipgloss.JoinVertical(lipgloss.Left, parts...)
 
 		if m.showSASModal {
+			targetAddr := m.peerAddress
+			if m.sasTargetAddress != "" {
+				targetAddr = m.sasTargetAddress
+			}
 			var modalContent string
 			if m.sasPromptSaveContact {
 				modalContent = fmt.Sprintf(
@@ -408,20 +459,30 @@ func (m uiModel) View() string {
 						"  Nickname: %s\n\n"+
 						"  [Enter] Save to Contacts   •   [Esc] Skip",
 					TitleStyle.Render(" SAVE VERIFIED CONTACT "),
-					m.peerAddress,
+					targetAddr,
 					m.sasNickInput.View(),
 				)
 			} else {
+				modalTitle := " PEER IDENTITY VERIFICATION (SAS) "
+				targetLine := ""
+				if m.sasTargetLabel != "" {
+					targetLine = "  Peer:        " + m.sasTargetLabel + "\n"
+				}
+				if m.sasTargetIsIdentityFP {
+					modalTitle = " PEER IDENTITY FINGERPRINT (VEIL-ID-FP-v1) "
+				}
 				modalContent = fmt.Sprintf(
 					"%s\n\n"+
+						"%s"+
 						"  NATO Code:   %s\n"+
 						"  Fingerprint: %s\n\n"+
 						"%s\n\n"+
 						"  [Enter / Y] Confirm Verified   •   [Esc / N] Dismiss",
-					TitleStyle.Render(" PEER IDENTITY VERIFICATION (SAS) "),
+					TitleStyle.Render(modalTitle),
+					targetLine,
 					PromptStyle.Render(m.sasCode),
 					cmdStyle.Render(m.hexFingerprint),
-					InfoStyle.Render("Compare these words out-of-band (voice call / in person).\nIf they match on both devices, your session is secure."),
+					InfoStyle.Render("Compare these words out-of-band (voice call / in person).\nIf they match on both devices, their Ed25519 key is verified."),
 				)
 			}
 

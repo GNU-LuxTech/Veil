@@ -20,6 +20,7 @@ import (
 
 	"github.com/GNU-LuxTech/Veil/internal/diag"
 	"github.com/GNU-LuxTech/Veil/internal/protocol"
+	"github.com/GNU-LuxTech/Veil/internal/room"
 	veiltor "github.com/GNU-LuxTech/Veil/internal/tor"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/cretz/bine/tor"
@@ -156,6 +157,15 @@ func acceptFromGateCmd(gate *onionGate, privateKey ed25519.PrivateKey) tea.Cmd {
 				gate.release()
 				continue
 			}
+			if err := protocol.SendSessionHello(hs.Session, protocol.SessionHello{
+				Version: 1,
+				Mode:    protocol.Mode1to1,
+			}); err != nil {
+				_ = conn.Close()
+				diag.Warn("failed sending 1:1 session hello (returning to listen): %v", err)
+				gate.release()
+				continue
+			}
 			return incomingConnectionMsg{
 				conn:           conn,
 				sess:           hs.Session,
@@ -193,6 +203,13 @@ func dialPeerCmd(t *tor.Tor, targetAddress string, privateKey ed25519.PrivateKey
 					context: "Host is busy",
 				}
 			}
+			if errors.Is(err, protocol.ErrRoomFull) {
+				diag.Info("room declined connection — room is full, locked, or lobby queue saturated")
+				return fatalErrorMsg{
+					err:     errors.New("the room is full, locked, or its lobby queue is saturated — try again later"),
+					context: "Room unavailable",
+				}
+			}
 			return fatalErrorMsg{err: err, context: "Handshake failed"}
 		}
 		if hs.PeerAddress != targetAddress {
@@ -202,15 +219,39 @@ func dialPeerCmd(t *tor.Tor, targetAddress string, privateKey ed25519.PrivateKey
 				context: "MITM DETECTED!",
 			}
 		}
-		diag.Debug("waiting for peer acceptance signal...")
-		status := make([]byte, 1)
-		if _, err := io.ReadFull(conn, status); err != nil {
+		hello, err := protocol.ReadSessionHello(hs.Session)
+		if err != nil {
+			conn.Close()
+			return fatalErrorMsg{err: err, context: "Session negotiation failed"}
+		}
+		if hello.Mode == protocol.ModeRoom {
+			diag.Info("detected Ephemeral Group Room on %s.onion (knock=%v, max=%d)", hs.PeerAddress, hello.KnockRequired, hello.MaxPeers)
+			return roomDialedMsg{
+				conn:           conn,
+				sess:           hs.Session,
+				peerAddress:    hs.PeerAddress,
+				hostPub:        hs.PeerEdPub,
+				sasCode:        hs.SASCode,
+				hexFingerprint: hs.HexFingerprint,
+				peerPubB64:     hs.PeerPubB64,
+				knockRequired:  hello.KnockRequired,
+				maxPeers:       hello.MaxPeers,
+			}
+		}
+
+		diag.Debug("waiting for peer acceptance signal (AEAD)...")
+		dec, err := protocol.ReadSessionDecision(hs.Session)
+		if err != nil {
 			conn.Close()
 			return fatalErrorMsg{err: err, context: "Dropped while waiting for peer acceptance"}
 		}
-		if status[0] == 0x00 {
+		if !dec.Accepted {
 			conn.Close()
-			return fatalErrorMsg{err: fmt.Errorf("connection rejected by peer"), context: "Peer rejected connection"}
+			reason := dec.Reason
+			if reason == "" {
+				reason = "connection rejected by peer"
+			}
+			return fatalErrorMsg{err: errors.New(reason), context: "Peer rejected connection"}
 		}
 		diag.Info("peer accepted → session active")
 		return connectedMsg{
@@ -221,6 +262,36 @@ func dialPeerCmd(t *tor.Tor, targetAddress string, privateKey ed25519.PrivateKey
 			hexFingerprint: hs.HexFingerprint,
 			peerPubB64:     hs.PeerPubB64,
 		}
+	}
+}
+
+func joinRoomCmd(sess *protocol.SessionConn, myPriv ed25519.PrivateKey, hostPub ed25519.PublicKey, knockRequired bool, passcode []byte) tea.Cmd {
+	return func() tea.Msg {
+		client, err := room.Join(sess, myPriv, hostPub, knockRequired, passcode, 3*time.Second, 12*time.Second)
+		if err != nil {
+			if sess != nil {
+				_ = sess.Close()
+			}
+			return fatalErrorMsg{err: err, context: "Could not join room"}
+		}
+		return roomJoinedMsg{
+			client: client,
+			roster: client.Roster(),
+		}
+	}
+}
+
+func waitForHubEvent(h *room.Hub) tea.Cmd {
+	return func() tea.Msg {
+		ev, ok := <-h.Events()
+		return roomHubEventMsg{ev: ev, ok: ok}
+	}
+}
+
+func waitForClientEvent(c *room.Client) tea.Cmd {
+	return func() tea.Msg {
+		ev, ok := <-c.Events()
+		return roomClientEventMsg{ev: ev, ok: ok}
 	}
 }
 

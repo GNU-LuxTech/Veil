@@ -35,8 +35,10 @@ import (
 )
 
 func main() {
-	listenFlag := flag.Bool("listen", false, "Listen for incoming connections")
-	connectFlag := flag.String("connect", "", "Connect to a peer's onion address")
+	listenFlag := flag.Bool("listen", false, "Listen for incoming 1:1 connections")
+	roomFlag := flag.Bool("room", false, "Host an Ephemeral Group Room (Lobby) for 2-8 participants")
+	maxPeersFlag := flag.Int("max-peers", 8, "Maximum participants (2-8) when hosting a room with --room")
+	connectFlag := flag.String("connect", "", "Connect to a peer or room host's .onion address")
 	burnerMode := flag.Bool("burner-mode", false, "Run in burner mode (random temporary identity)")
 	autoAccept := flag.Bool("auto-accept", false, "Auto-accept connections and file transfers from saved contacts")
 	changePass := flag.Bool("change-passphrase", false, "Change the master passphrase protecting your vault.key")
@@ -56,8 +58,10 @@ func main() {
 		fmt.Println("  veil [FLAGS]")
 		fmt.Println()
 		fmt.Println(tui.PromptStyle.Render("FLAGS:"))
-		fmt.Println("  --listen               Start Veil in host/listener mode")
-		fmt.Println("  --connect <address>    Connect directly to a peer's .onion address")
+		fmt.Println("  --listen               Start Veil in 1:1 host/listener mode")
+		fmt.Println("  --room                 Host an Ephemeral Group Room (Lobby) for 2-8 participants")
+		fmt.Println("  --max-peers <2-8>      Set max participants when using --room (default 8)")
+		fmt.Println("  --connect <address>    Connect directly to a peer or room host's .onion address")
 		fmt.Println("  --burner-mode          Run with a throwaway keypair (no disk persistence)")
 		fmt.Println("  --auto-accept          Auto-accept connections & files from contacts")
 		fmt.Println("  --change-passphrase    Change the master passphrase on your vault.key")
@@ -89,6 +93,14 @@ func main() {
 		fmt.Println("  /reject                Reject an incoming file transfer")
 		fmt.Println("  /panic                 Silent emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)")
 		fmt.Println("  /nuke                  Immediate vault self-destruct: wipe RAM/clipboard, shred ~/.veil/, play skull & close terminal")
+		fmt.Println()
+		fmt.Println(tui.InfoStyle.Render("GROUP ROOM COMMANDS:"))
+		fmt.Println("  /who                   List active room members, fingerprints, TOFU status & pending lobby requests")
+		fmt.Println("  /admit <peer | all>    Admit a waiting guest (or all pending guests) into your hosted room")
+		fmt.Println("  /deny <peer>           Reject a waiting guest from your room lobby")
+		fmt.Println("  /kick <peer>           Remove an active participant and broadcast a signed roster update")
+		fmt.Println("  /lock, /unlock         Lock or unlock your hosted room against new incoming callers")
+		fmt.Println("  /sas <peer>, /add <peer> <nick>  Verify or pin a room participant's Ed25519 key")
 		fmt.Println()
 	}
 
@@ -160,6 +172,8 @@ func main() {
 
 	cfg := tui.Config{
 		Listen:     *listenFlag,
+		RoomMode:   *roomFlag,
+		MaxPeers:   *maxPeersFlag,
 		Connect:    *connectFlag,
 		BurnerMode: *burnerMode,
 		AutoAccept: *autoAccept,

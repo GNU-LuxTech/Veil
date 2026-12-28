@@ -16,6 +16,7 @@ import (
 
 	"github.com/GNU-LuxTech/Veil/internal/diag"
 	"github.com/GNU-LuxTech/Veil/internal/protocol"
+	"github.com/GNU-LuxTech/Veil/internal/room"
 	"github.com/GNU-LuxTech/Veil/internal/vault"
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/bubbles/spinner"
@@ -30,6 +31,8 @@ import (
 // Config holds parsed CLI launch flags passed from cmd/veil into the TUI runner.
 type Config struct {
 	Listen     bool
+	RoomMode   bool
+	MaxPeers   int
 	Connect    string
 	BurnerMode bool
 	AutoAccept bool
@@ -57,6 +60,7 @@ const (
 	StateLicense
 	StateSupport
 	StateFeedback
+	StateRoomKnock
 )
 
 // ChatFocus tracks which framed container in StateChat currently owns keyboard input/scrolling.
@@ -156,6 +160,29 @@ type chatStream struct {
 type circuitSnapshotMsg struct {
 	lines []string
 }
+type roomDialedMsg struct {
+	conn           net.Conn
+	sess           *protocol.SessionConn
+	peerAddress    string
+	hostPub        ed25519.PublicKey
+	sasCode        string
+	hexFingerprint string
+	peerPubB64     string
+	knockRequired  bool
+	maxPeers       int
+}
+type roomJoinedMsg struct {
+	client *room.Client
+	roster []room.Member
+}
+type roomHubEventMsg struct {
+	ev room.HubEvent
+	ok bool
+}
+type roomClientEventMsg struct {
+	ev room.ClientEvent
+	ok bool
+}
 
 type uiModel struct {
 	state AppState
@@ -178,10 +205,32 @@ type uiModel struct {
 	keyMismatchDetected  bool   // true if peer pubkey differs from pinned contact key
 	sasCode              string // 4-token NATO SAS (e.g. ALPHA - BRAVO - 7 - FOXTROT)
 	hexFingerprint       string // 16-char hex fingerprint (e.g. 4A8F-9C12-...)
-	showSASModal         bool   // true when interactive SAS modal overlay is active
-	sasPromptSaveContact bool   // true when prompting for nickname after SAS confirmation
-	sasNickInput         textinput.Model
-	chatSub              chatStream
+	showSASModal          bool // true when interactive SAS modal overlay is active
+	sasPromptSaveContact  bool // true when prompting for nickname after SAS confirmation
+	sasNickInput          textinput.Model
+	sasTargetAddress      string // non-empty when verifying a specific room member
+	sasTargetPubB64       string
+	sasTargetLabel        string
+	sasTargetIsIdentityFP bool // true when displaying VEIL-ID-FP-v1 (guest-to-guest) instead of pairwise ECDH SAS
+	chatSub               chatStream
+
+	// Ephemeral Group Room & Lobby State
+	roomMode          bool
+	roomIsHost        bool
+	roomMaxPeers      int
+	roomOptFocus      int // Host Room Options focus row: 0=toggles, 1=max peers, 2=passcode
+	roomPassInput     textinput.Model
+	roomPassBuf       []byte
+	roomKnockRequired bool
+	roomKnockErr      string
+	roomHostPub       ed25519.PublicKey
+	roomHostSASCode   string
+	roomHostHexFP     string
+	roomHub           *room.Hub
+	roomClient        *room.Client
+	roomRoster        []room.Member
+	roomPendingCount  int
+	roomLocked        bool
 
 	// Contacts
 	contacts          map[string]vault.Contact // name → Contact
@@ -263,7 +312,11 @@ type uiModel struct {
 
 // buildMainMenuList constructs the compact Veil Purple Main Menu selector.
 func buildMainMenuList(burner bool, w int) list.Model {
-	items := []list.Item{menuItem("Host a Chat (Listen)"), menuItem("Join a Chat (Connect)")}
+	items := []list.Item{
+		menuItem("Host a Chat (Listen)"),
+		menuItem("Host a Room (Lobby)"),
+		menuItem("Join a Chat (Connect)"),
+	}
 	if !burner {
 		items = append(items, menuItem("Change Master Passphrase"))
 	}
@@ -353,6 +406,14 @@ func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
 	fbi.ShowLineNumbers = false
 	fbi.FocusedStyle.CursorLine = lipgloss.NewStyle()
 
+	// Room Passcode Input (used in Host Room Options and Guest StateRoomKnock)
+	rpi := textinput.New()
+	rpi.Placeholder = "Optional passcode (leave blank for open lobby)..."
+	rpi.EchoMode = textinput.EchoPassword
+	rpi.EchoCharacter = '*'
+	rpi.CharLimit = 128
+	rpi.Width = 48
+
 	return uiModel{
 		state:              StateMainMenu,
 		nextState:          StateMainMenu,
@@ -360,6 +421,8 @@ func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
 		splashPulseOn:      true,
 		contacts:           contacts,
 		passphraseInput:    pi,
+		roomMaxPeers:       room.DefaultMaxPeers,
+		roomPassInput:      rpi,
 		list:               l,
 		contactsList:       cl,
 		spinner:            s,
@@ -423,9 +486,9 @@ func splashPulseCmd() tea.Cmd {
 }
 
 // shouldShowSplash reports whether Veil should launch on the interactive standby splash screen.
-// Targeted CLI modes (--listen, --connect, --change-passphrase) and --quiet bypass the splash.
+// Targeted CLI modes (--listen, --room, --connect, --change-passphrase) and --quiet bypass the splash.
 func shouldShowSplash(cfg Config) bool {
-	return !cfg.Quiet && !cfg.Listen && cfg.Connect == "" && !cfg.ChangePass
+	return !cfg.Quiet && !cfg.Listen && !cfg.RoomMode && cfg.Connect == "" && !cfg.ChangePass
 }
 
 func (m uiModel) Init() tea.Cmd {
@@ -454,7 +517,14 @@ func Run(cfg Config) error {
 
 	// Determine destination state
 	destState := StateMainMenu
-	if cfg.Listen {
+	if cfg.RoomMode {
+		m.isServer = true
+		m.roomMode = true
+		m.roomIsHost = true
+		m.roomMaxPeers = room.ClampMaxPeers(cfg.MaxPeers)
+		destState = StateLoading
+		m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
+	} else if cfg.Listen {
 		m.isServer = true
 		destState = StateLoading
 		m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
@@ -475,7 +545,7 @@ func Run(cfg Config) error {
 			return fmt.Errorf("failed to generate burner keypair: %w", err)
 		}
 		m.myIdentity = privKey
-		if !cfg.Listen && cfg.Connect == "" {
+		if !cfg.Listen && !cfg.RoomMode && cfg.Connect == "" {
 			destState = StateMainMenu
 		}
 	} else if cfg.ChangePass {

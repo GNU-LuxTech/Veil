@@ -49,8 +49,8 @@ Related: [[README]], [[Important Reminders & Follow-Ups]], [[Cryptography & Iden
 
 ### What Veil Is NOT
 
-- **Not asynchronous** — if the peer is offline, the message doesn't exist.
-- **Not a group chat** — sessions are strictly 1-to-1.
+- **Not asynchronous** — if the peer (or room host) is offline, the message doesn't exist.
+- **Not a persistent or large-scale group chat** — supports 1-to-1 sessions and RAM-only ephemeral drop-in rooms (`2–8` participants) hosted in the Host's memory; rooms evaporate when the Host leaves.
 - **Not a phone number replacement** — 56-character Tor v3 `.onion` addresses are your identity.
 - **Not cloud-synced** — there is no cloud or backup.
 - **Not recoverable** — lose your private key or passphrase, lose your identity.
@@ -89,12 +89,13 @@ Veil_App/
 ├── internal/
 │   ├── canary/                             # Local TOFU canary.sha256 pinning, --canary-verify/--canary-update + tests
 │   ├── clipboard/                          # Win32 EmptyClipboard, privacy copy formats, WinRT ClearHistory (STA) & stubs + tests
-│   ├── crypto/                             # Argon2id KDF, directional HKDF-SHA256 session keys, NATO SAS (VEIL-SAS-v1), WipeBytes + tests
+│   ├── crypto/                             # Argon2id KDF, directional HKDF-SHA256 session keys, NATO SAS (VEIL-SAS-v1), IdentityFingerprint (VEIL-ID-FP-v1), WipeBytes + tests
 │   ├── diag/                               # Thread-safe RAM-only 500-line diagnostics hub, color-coded levels & stderr mirror + tests
-│   ├── protocol/                           # Padded AEAD framing (512B / 32 KiB), jitter cover traffic, X25519+Ed25519 handshake, download sanitization + tests
+│   ├── protocol/                           # Padded AEAD framing (512B / 32 KiB), jitter cover traffic, X25519+Ed25519 handshake, AEAD SessionHello/Decision, VEIL-BUSY/FULL sentinels, download sanitization + tests
+│   ├── room/                               # Ephemeral Group Room Star Hub, Guest Client, Ed25519 author-signed envelopes (VEIL-ROOM-MSG-v1), Host-signed rosters (VEIL-ROOM-ROSTER-v1), AEAD knock tokens + tests
 │   ├── skull/                              # Zero-dep TrueColor binary-matrix /nuke skull animation, live status feed & parent shell close + tests
 │   ├── tor/                                # //go:embed tor.exe, extraction/SHA-256 verification, panic stop & compact circuit parser + tests
-│   ├── tui/                                # Bubble Tea 15-state app (styles, model, update, chat, layout, view, commands, legal, support, feedback, panic) + full TUI tests
+│   ├── tui/                                # Bubble Tea 16-state app (styles, model, update, chat, room, layout, view, commands, legal, support, feedback, panic) + full TUI tests
 │   └── vault/                              # ~/.veil/ config dir, atomic writes, vault.key envelope, identity.key, contacts.json, ShredVeilDirWithProgress + tests
 └── Veil_Obsidian_Vault/
     ├── Master Hubs & Overview/
@@ -107,8 +108,8 @@ Veil_App/
     │   ├── Cryptography & Identity Architecture.md # Identity persistence, Argon2id/XChaCha20, handshake & framing
     │   ├── SAS Verification & TOFU Key Pinning.md  # VEIL-SAS-v1, interactive modal, mismatch warning & contacts.json
     │   ├── Tor Integration & Verbose Diagnostics.md # Embedded tor.exe, bine control port & -v mode
-    │   ├── TUI Architecture & Engineering Decisions.md # 15-state Bubble Tea machine, splash, file transfer & ADRs
-    │   ├── Ephemeral Group Rooms & Lobby Architecture.md # Draft Alpha.6 spec: Star Hub + Ed25519 author-signed Tor lobbies
+    │   ├── TUI Architecture & Engineering Decisions.md # 16-state Bubble Tea machine, splash, room lobby UI, file transfer & ADRs
+    │   ├── Ephemeral Group Rooms & Lobby Architecture.md # Active Alpha.6 spec: Star Hub + Ed25519 author-signed Tor lobbies (`#40`)
     │   └── CI-CD & Release Pipeline.md     # GitHub Actions CI/release workflows, offline PGP & Veil_Website handoff
     ├── Active Development/
     │   ├── AGY - Active Development Memory.md # 5-tier Go/Tor/crypto/TUI work log (with Jul–Sep 2026 backfill)
@@ -129,10 +130,11 @@ Veil_App/
 
 ### Component Breakdown
 
-- **`cmd/veil`** — Thin CLI entrypoint (`main.go`) plus Windows icon resources (`rsrc_windows_*.syso`): parses flags (`--listen`, `--connect`, `--burner-mode`, `--auto-accept`, `--quiet`, `--change-passphrase`, `--canary-verify`, `--canary-update`, `-v`, `--help`), runs the Canary verification gate, initializes `-v` diagnostics, and launches `tui.Run()`.
-- **`internal/tui`** — Modular 15-state Bubble Tea TUI (`styles.go`, `model.go`, `update.go`, `chat.go`, `layout.go`, `view.go`, `commands.go`, `legal.go`, `support.go`, `feedback.go`, `panic.go`): interactive standby splash, centered pre-session cards (`Ctrl+B` burner mode, Host/Join `StateSessionOptions` modal, 3-step `StateFeedback` wizard), framed 3-box session layout, 3-pane `Tab` focus cycle, interactive SAS modal, slash commands (`/help`, `/clear [diag|all]`, `/license`, `/feedback`, `/support`, `/sas`, `/verify`, `/verbose on|off`, `/circuit [all]`, `/copy`, `/copy peer`, `/add`, `/remove`, `/send`, `/accept`, `/reject`, `/panic`, `/nuke`), async Tor/file-transfer workers, and emergency RAM/clipboard wipe (`F12`). See [[TUI Architecture & Engineering Decisions]].
-- **`internal/crypto`** — Pure cryptographic primitives: Argon2id (`t=3`, `m=64 MiB`, `p=4`, `32B`), directional HKDF-SHA256 session AEAD derivation (`VEIL-SESSION-SALT-v2`), domain-separated (`VEIL-SAS-v1`) 4-token NATO-phonetic SAS codes & 8-byte hex fingerprints, and `WipeBytes()`.
-- **`internal/protocol`** — Signed ephemeral X25519 + Ed25519 handshake (`PerformHandshake`), padded XChaCha20-Poly1305 framing (`512B` chat buckets / `32 KiB` file chunks), randomized-jitter cover traffic (`SessionConn`), and `SanitizeDownloadName()`.
+- **`cmd/veil`** — Thin CLI entrypoint (`main.go`) plus Windows icon resources (`rsrc_windows_*.syso`): parses flags (`--listen`, `--room`, `--max-peers`, `--connect`, `--burner-mode`, `--auto-accept`, `--quiet`, `--change-passphrase`, `--canary-verify`, `--canary-update`, `-v`, `--help`), runs the Canary verification gate, initializes `-v` diagnostics, and launches `tui.Run()`.
+- **`internal/tui`** — Modular 16-state Bubble Tea TUI (`styles.go`, `model.go`, `update.go`, `chat.go`, `room.go`, `layout.go`, `view.go`, `commands.go`, `legal.go`, `support.go`, `feedback.go`, `panic.go`): interactive standby splash, centered pre-session cards (`Ctrl+B` burner mode, Host/Room/Join `StateSessionOptions` modal, `StateRoomKnock` passcode prompt, 3-step `StateFeedback` wizard), framed 3-box session layout, 3-pane `Tab` focus cycle, interactive SAS & guest-to-guest `VEIL-ID-FP-v1` modal, 1:1 & group room slash commands (`/help`, `/clear [diag|all]`, `/license`, `/feedback`, `/support`, `/sas`, `/verify`, `/who`, `/admit`, `/deny`, `/kick`, `/lock`, `/unlock`, `/verbose on|off`, `/circuit [all]`, `/copy`, `/copy peer`, `/add`, `/remove`, `/send`, `/accept`, `/reject`, `/panic`, `/nuke`), async Tor/room/file-transfer workers, and emergency RAM/clipboard wipe (`F12`). See [[TUI Architecture & Engineering Decisions]].
+- **`internal/crypto`** — Pure cryptographic primitives: Argon2id (`t=3`, `m=64 MiB`, `p=4`, `32B`), directional HKDF-SHA256 session AEAD derivation (`VEIL-SESSION-SALT-v2`), domain-separated (`VEIL-SAS-v1`) 4-token NATO-phonetic SAS codes & 8-byte hex fingerprints, deterministic guest-to-guest Ed25519 identity fingerprints (`VEIL-ID-FP-v1`), and `WipeBytes()`.
+- **`internal/protocol`** — Signed ephemeral X25519 + Ed25519 handshake (`PerformHandshake`), zero-CPU pre-handshake sentinels (`VEIL-BUSY-v1`, `VEIL-FULL-v1`), padded XChaCha20-Poly1305 framing (`512B` chat/control buckets / `32 KiB` file chunks), AEAD `SessionHello`/`SessionDecision` capability negotiation, randomized-jitter cover traffic (`SessionConn`), and `SanitizeDownloadName()`.
+- **`internal/room`** — Acyclic Ephemeral Group Rooms Star Hub & Guest Client (`envelope.go`, `hub.go`, `client.go`): per-message Ed25519 author signatures (`VEIL-ROOM-MSG-v1` with `roomID` + monotonic `(joinEpoch, seq)` replay protection), Host-signed roster updates (`VEIL-ROOM-ROSTER-v1`), constant-time AEAD knock passcode verification (`VEIL-ROOM-KNOCK-v1`), non-blocking buffered per-peer fan-out, and silent `/panic` teardown. See [[Ephemeral Group Rooms & Lobby Architecture]].
 - **`internal/vault`** — `~/.veil/` storage & atomic writes, KEK-DEK envelope `vault.key` (88B), HKDF-SHA256 subkeys (`VEIL-IDENTITY-v1`, `VEIL-CONTACTS-v1`), encrypted `identity.key` (104B) and `contacts.json` (disabled on disk in `--burner-mode`), 1-file passphrase rewrap, and `ShredVeilDirWithProgress()` for `/nuke`. See [[SAS Verification & TOFU Key Pinning]].
 - **`internal/tor` & `internal/canary` & `internal/diag` & `internal/clipboard` & `internal/skull`** — Embedded `tor.exe` (`//go:embed`) + SHA-256 verification + compact circuit parser (`internal/tor`); local TOFU binary integrity pinning (`internal/canary`); RAM-only 500-line color-coded diagnostics hub (`internal/diag`); pure-Go Win32/WinRT clipboard privacy copy & `Win+V` history clearing (`internal/clipboard`); zero-dep TrueColor binary-matrix `/nuke` skull animation, real-event status cascade & safe parent shell close (`internal/skull`). See [[Tor Integration & Verbose Diagnostics]].
 
@@ -159,7 +161,7 @@ Veil_App/
 ### Threat Model Summary
 
 - **Designed to protect against:** Mass surveillance/metadata collection by central servers (none exist), IP address exposure to peers, impersonation/MITM (automatic `.onion` binding + optional SAS & TOFU pinning), and post-session message recovery (no message persistence).
-- **Does NOT protect against (yet):** Compromised endpoint/keylogger/root access, physical shoulder-surfing, global passive traffic analysis (`512B`/`32 KiB` padding and `3s`–`12s` jitter cover traffic obscure sizes and casual bursts, not constant-rate anonymity), pinned `Win+V` / pre-synced Cloud Clipboard entries or manual terminal `Ctrl+C`, weak/reused master passphrases, losing your private key/passphrase, or social engineering.
+- **Does NOT protect against (yet):** Compromised endpoint/keylogger/root access, physical shoulder-surfing, global passive traffic analysis (`512B`/`32 KiB` padding and `3s`–`12s` jitter cover traffic obscure sizes and casual bursts, not constant-rate anonymity), **group-room Host visibility/moderation** (in Star Hub group rooms, the Host participates in plaintext and controls admission/delivery, though Ed25519 author signatures prevent message spoofing or replay), pinned `Win+V` / pre-synced Cloud Clipboard entries or manual terminal `Ctrl+C`, weak/reused master passphrases, losing your private key/passphrase, or social engineering.
 
 ### Licensing & Trademark Philosophy
 
@@ -212,7 +214,8 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [x] Split `-v` diagnostics drawer (in-TUI Bubble Tea log sink, `/verbose on | off`, `/circuit [all]`, `Ctrl+L` hide/show; apparent IP omitted) *(completed `2026-12-27`–`28`, GitHub `#26`, `#35`)*
 - [x] Framed 3-box TUI session layout, 3-pane `Tab` focus cycle, pulsing standby splash, centered pre-session cards & Host/Join Session Options (`[Ctrl+B]` burner shortcut) *(completed `2026-12-27`–`28`, GitHub `#27`, `#31`, `#32`, `#36`)*
 - [x] Modular Go workspace (`cmd/veil/` + 9 `internal/` packages), GPLv3 legal/support viewers, guided 3-step Feedback wizard, local `/clear [diag | all]`, `/nuke` self-destruct (`internal/skull`), and 1:1 `"Host is busy"` gate (`onionGate` + `VEIL-BUSY-v1`) *(completed `2026-12-27`–`28`, GitHub `#28`–`#30`, `#33`, `#34`, `#37`, `#38` — shipped in [[v1.0.0-alpha.5]])*
-- [ ] [[Ephemeral Group Rooms & Lobby Architecture]] (draft spec) & ongoing manual-testing UX/TUI polish
+- [x] [[Ephemeral Group Rooms & Lobby Architecture]] (`2–8` peer Star Hub + Ed25519 author signatures `VEIL-ROOM-MSG-v1`, Host-signed rosters `VEIL-ROOM-ROSTER-v1`, optional AEAD knock passcode, `VEIL-ID-FP-v1` guest-to-guest verification, Main Menu `Host a Room (Lobby)` & `--room` / `--max-peers` flags, `/who`, `/admit`, `/deny`, `/kick`, `/lock`, `/unlock`) *(implemented `2026-12-28`, GitHub `#40`)*
+- [ ] Ongoing manual-testing UX/TUI polish & pre-`v1.0.0` refinements
 
 ### Horizon — Road to `v1.0.0` (Unscheduled)
 - [ ] Independent third-party security audit *(GitHub `#23`, Milestone `#5`)*
@@ -236,8 +239,8 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [[Cryptography & Identity Architecture]] — Identity persistence trade-off, Argon2id + XChaCha20-Poly1305 at rest, 8-step handshake, and wire framing.
 - [[SAS Verification & TOFU Key Pinning]] — `VEIL-SAS-v1` NATO code, `/sas` & `/verify` modal, TOFU mismatch warnings, and `contacts.json`.
 - [[Tor Integration & Verbose Diagnostics]] — Embedded `tor.exe`, `bine` control protocol, `-v` stderr diagnostics, and privacy-by-construction.
-- [[TUI Architecture & Engineering Decisions]] — 15-state Bubble Tea machine, splash screen, centered cards, feedback wizard, file transfer, slash commands, and ADRs.
-- [[Ephemeral Group Rooms & Lobby Architecture]] — Draft `Alpha.6` specification for invite-only Tor lobbies (Star Hub + Ed25519 author-signed messages, `/who`, `/kick`, `/admit`).
+- [[TUI Architecture & Engineering Decisions]] — 16-state Bubble Tea machine, splash screen, centered cards, room lobby UI, feedback wizard, file transfer, slash commands, and ADRs.
+- [[Ephemeral Group Rooms & Lobby Architecture]] — Active `Alpha.6` specification (`#40`) for invite-only Tor lobbies (Star Hub + Ed25519 author-signed messages, optional AEAD knock passcode, `/who`, `/admit`, `/deny`, `/kick`, `/lock`, `/unlock`, guest-to-guest `VEIL-ID-FP-v1`).
 - [[CI-CD & Release Pipeline]] — GitHub Actions CI/release workflows, offline PGP signing, and `Veil_Website` `--stub` handoff runbook.
 
 ### `Active Development/`

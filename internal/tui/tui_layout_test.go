@@ -246,7 +246,7 @@ func TestPreSessionCenteredCardsLayoutAndExactRowBudget(t *testing.T) {
 			updated, _ = mm.Update(tea.WindowSizeMsg{Width: w, Height: h})
 			mm = updated.(uiModel)
 
-			wants := []string{"Main Menu", "Host a Chat (Listen)", "Join a Chat (Connect)", "License", "Support Veil", "Vault ready"}
+			wants := []string{"Main Menu", "Host a Chat (Listen)", "Host a Room (Lobby)", "Join a Chat (Connect)", "License", "Support Veil", "Vault ready"}
 			if burner {
 				wants = append(wants, "BURNER")
 			} else {

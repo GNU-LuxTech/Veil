@@ -29,29 +29,45 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.showSASModal = false
 					m.sasPromptSaveContact = false
 					m.sasNickInput.SetValue("")
+					m.sasTargetAddress = ""
+					m.sasTargetPubB64 = ""
+					m.sasTargetLabel = ""
+					m.sasTargetIsIdentityFP = false
 					m.appendSystem(cmdStyle.Render("✓ SAS Identity Verified! Session is secure against MitM attacks."))
 					m.refreshChatViewport()
 					return m, nil
 
 				case tea.KeyEnter:
 					nick := strings.TrimSpace(m.sasNickInput.Value())
+					targetAddr := m.peerAddress
+					targetPub := m.peerPubB64
+					if m.sasTargetAddress != "" {
+						targetAddr = m.sasTargetAddress
+						targetPub = m.sasTargetPubB64
+					}
 					if nick != "" {
-						if err := vault.AddContact(m.activeVaultKey(), nick, m.peerAddress, m.peerPubB64, true); err != nil {
+						if err := vault.AddContact(m.activeVaultKey(), nick, targetAddr, targetPub, true); err != nil {
 							m.appendSystem("Error saving contact: " + err.Error())
 						} else {
-							m.contacts[strings.ToLower(nick)] = vault.Contact{Name: nick, Address: m.peerAddress, PubKey: m.peerPubB64, Verified: true}
-							m.peerNick = nick
-							m.peerVerified = true
+							m.contacts[strings.ToLower(nick)] = vault.Contact{Name: nick, Address: targetAddr, PubKey: targetPub, Verified: true}
+							if targetAddr == m.peerAddress {
+								m.peerNick = nick
+								m.peerVerified = true
+							}
 							suffix := ""
 							if m.isActiveBurner() {
 								suffix = " (RAM only — burner mode)"
 							}
-							m.appendSystem(cmdStyle.Render("✓ Verified contact saved: \"" + nick + "\" → " + m.peerAddress + ".onion" + suffix))
+							m.appendSystem(cmdStyle.Render("✓ Verified contact saved: \"" + nick + "\" → " + targetAddr + ".onion" + suffix))
 						}
 					}
 					m.showSASModal = false
 					m.sasPromptSaveContact = false
 					m.sasNickInput.SetValue("")
+					m.sasTargetAddress = ""
+					m.sasTargetPubB64 = ""
+					m.sasTargetLabel = ""
+					m.sasTargetIsIdentityFP = false
 					m.appendSystem(cmdStyle.Render("✓ SAS Identity Verified! Session is secure against MitM attacks."))
 					m.refreshChatViewport()
 					return m, nil
@@ -65,23 +81,41 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "esc", "q", "n", "N":
 				m.showSASModal = false
 				m.sasPromptSaveContact = false
+				m.sasTargetAddress = ""
+				m.sasTargetPubB64 = ""
+				m.sasTargetLabel = ""
+				m.sasTargetIsIdentityFP = false
 				m.appendSystem(InfoStyle.Render("SAS verification modal dismissed."))
 				m.refreshChatViewport()
 				return m, nil
 			case "enter", "y", "Y":
-				if m.peerNick != "" {
-					_ = vault.AddContact(m.activeVaultKey(), m.peerNick, m.peerAddress, m.peerPubB64, true)
-					m.contacts[strings.ToLower(m.peerNick)] = vault.Contact{Name: m.peerNick, Address: m.peerAddress, PubKey: m.peerPubB64, Verified: true}
-					m.peerVerified = true
+				targetAddr := m.peerAddress
+				targetPub := m.peerPubB64
+				targetNick := m.peerNick
+				if m.sasTargetAddress != "" {
+					targetAddr = m.sasTargetAddress
+					targetPub = m.sasTargetPubB64
+					targetNick = m.contactNickForOnion(targetAddr)
 				}
-				if m.peerNick == "" {
+				if targetNick != "" {
+					_ = vault.AddContact(m.activeVaultKey(), targetNick, targetAddr, targetPub, true)
+					m.contacts[strings.ToLower(targetNick)] = vault.Contact{Name: targetNick, Address: targetAddr, PubKey: targetPub, Verified: true}
+					if targetAddr == m.peerAddress {
+						m.peerVerified = true
+					}
+				}
+				if targetNick == "" {
 					m.sasPromptSaveContact = true
 					m.sasNickInput.SetValue("")
 					m.sasNickInput.Focus()
 					return m, textinput.Blink
 				}
 				m.showSASModal = false
-				diag.Info("SAS identity verified for %s.onion (key pinned=%v)", m.peerAddress, m.peerNick != "")
+				m.sasTargetAddress = ""
+				m.sasTargetPubB64 = ""
+				m.sasTargetLabel = ""
+				m.sasTargetIsIdentityFP = false
+				diag.Info("SAS identity verified for %s.onion (key pinned=%v)", targetAddr, targetNick != "")
 				m.appendSystem(cmdStyle.Render("✓ SAS Identity Verified! Session is secure against MitM attacks."))
 				m.refreshChatViewport()
 				return m, nil
@@ -129,14 +163,51 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if handled, cmd := m.handleSlashCommand(content, tiCmd); handled {
 				return m, cmd
 			}
-			// Regular message — pad, encrypt & send.
-			if err := m.sess.SendFrame(protocol.MsgTypeChat, []byte(content)); err != nil {
+			// Regular message — route through Room Hub/Client or 1:1 SessionConn.
+			if m.roomMode {
+				var sendErr error
+				if m.roomIsHost {
+					if m.roomHub == nil {
+						sendErr = fmt.Errorf("room hub is closed")
+					} else {
+						_, sendErr = m.roomHub.SendHostMessage(content)
+					}
+				} else {
+					if m.roomClient == nil {
+						sendErr = fmt.Errorf("room session is closed")
+					} else {
+						_, sendErr = m.roomClient.SendMessage(content)
+					}
+				}
+				if sendErr != nil {
+					m.appendSystem("Failed to send room message: " + sendErr.Error())
+				} else {
+					m.messages = append(m.messages, myMsgStyle.Render("YOU: ")+content)
+				}
+			} else if err := m.sess.SendFrame(protocol.MsgTypeChat, []byte(content)); err != nil {
 				m.appendSystem("Failed to send message: " + err.Error())
 			} else {
 				m.messages = append(m.messages, myMsgStyle.Render("YOU: ")+content)
 			}
 			m.refreshChatViewport()
 		}
+
+	case roomHubEventMsg:
+		if !msg.ok || m.roomHub == nil {
+			return m, tiCmd
+		}
+		m.handleHubEvent(msg.ev)
+		return m, tea.Batch(tiCmd, waitForHubEvent(m.roomHub))
+
+	case roomClientEventMsg:
+		if !msg.ok {
+			return m, tiCmd
+		}
+		m.handleClientEvent(msg.ev)
+		if m.roomClient != nil {
+			return m, tea.Batch(tiCmd, waitForClientEvent(m.roomClient))
+		}
+		return m, tiCmd
 
 	case circuitSnapshotMsg:
 		if len(msg.lines) == 0 {
@@ -315,6 +386,10 @@ func (m *uiModel) clearDiagnosticsView() {
 }
 
 func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.Cmd) {
+	if handled, cmd := m.handleRoomSlashCommand(content, tiCmd); handled {
+		return true, cmd
+	}
+
 	if content == "/help" {
 		helpText := "Available Chat Commands:\n" +
 			"  /help              Show this help message\n" +
@@ -323,19 +398,26 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 			"  /license           Display GNU GPLv3 copyright, redistribution & NO WARRANTY notice\n" +
 			"  /feedback          Display bug report, feature idea & private security disclosure channels\n" +
 			"  /support           Display voluntary support & donation channels locally\n" +
-			"  /sas               Display NATO Short Authentication String (SAS)\n" +
-			"  /verify            Display NATO SAS & fingerprint verification instructions\n" +
+			"  /sas [member]      Display NATO SAS / Ed25519 fingerprint verification modal\n" +
+			"  /verify [member]   Alias for /sas\n" +
 			"  /verbose on | off  Turn live diagnostics drawer on or off (Ctrl+L hides/shows; Tab scrolls)\n" +
 			"  /circuit [all]     Print active Tor circuit hops (use 'all' for every built circuit)\n" +
-			"  /copy              Copy your .onion safely (excluded from Win+V & Cloud Clipboard)\n" +
-			"  /copy peer         Copy peer's .onion safely (excluded from Win+V & Cloud Clipboard)\n" +
-			"  /add <name>        Save current peer to contacts\n" +
+			"  /copy              Copy your .onion (or room .onion) safely (Win+V & Cloud excluded)\n" +
+			"  /copy peer         Copy peer's .onion safely (1:1 mode)\n" +
+			"  /add <name>        Save peer to contacts (Room mode: /add <member|host> <nickname>)\n" +
 			"  /remove <name>     Remove a contact by nickname\n" +
-			"  /send <path>       Transfer a file to active peer\n" +
-			"  /accept            Accept an incoming file offer\n" +
-			"  /reject            Reject an incoming file offer\n" +
+			"  /send <path>       Transfer a file to active peer (1:1 mode)\n" +
+			"  /accept, /reject   Accept or reject an incoming file offer (1:1 mode)\n" +
 			"  /panic             Silent emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)\n" +
 			"  /nuke              Immediate vault self-destruct: wipe RAM/clipboard, shred ~/.veil/, play skull & close terminal"
+		if m.roomMode {
+			helpText += "\n\nRoom Commands:\n" +
+				"  /who               List active room members, fingerprints, TOFU status & pending lobby\n" +
+				"  /admit <peer|all>  Admit waiting lobby guest(s) (host only)\n" +
+				"  /deny <peer>       Deny a waiting lobby guest (host only)\n" +
+				"  /kick <peer>       Kick an active room member (host only)\n" +
+				"  /lock, /unlock     Lock or unlock the room against new joiners (host only)"
+		}
 		m.appendSystem(helpText)
 		m.refreshChatViewport()
 		return true, tiCmd

@@ -42,6 +42,10 @@ func wipeModelMemory(m *uiModel) {
 		return
 	}
 
+	m.cleanupRoomSession(true)
+	m.roomMode = false
+	m.roomIsHost = false
+
 	if m.sess != nil {
 		_ = m.sess.Close()
 		m.sess = nil

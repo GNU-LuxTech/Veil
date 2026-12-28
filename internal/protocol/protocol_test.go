@@ -405,3 +405,94 @@ func TestPerformHandshakeDetectsHostBusySentinel(t *testing.T) {
 		t.Fatalf("WriteHostBusy server goroutine did not exit cleanly")
 	}
 }
+
+func TestPerformHandshakeDetectsRoomFullSentinel(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen failed: %v", err)
+	}
+	defer ln.Close()
+
+	srvDone := make(chan struct{})
+	go func() {
+		defer close(srvDone)
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		_ = WriteRoomFull(conn)
+	}()
+
+	_, clientPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("ed25519 keygen failed: %v", err)
+	}
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatalf("dial failed: %v", err)
+	}
+	defer conn.Close()
+
+	res, err := PerformHandshake(conn, false, clientPriv)
+	if res != nil {
+		t.Fatalf("expected nil HandshakeResult when room is full, got %+v", res)
+	}
+	if !errors.Is(err, ErrRoomFull) {
+		t.Fatalf("expected errors.Is(err, ErrRoomFull), got %v", err)
+	}
+
+	_ = conn.Close()
+	select {
+	case <-srvDone:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("WriteRoomFull server goroutine did not exit cleanly")
+	}
+}
+
+func TestAEADSessionHelloAndDecisionRoundTrip(t *testing.T) {
+	_, cPriv, _ := ed25519.GenerateKey(rand.Reader)
+	_, sPriv, _ := ed25519.GenerateKey(rand.Reader)
+	cConn, sConn := net.Pipe()
+	defer cConn.Close()
+	defer sConn.Close()
+
+	sCh := make(chan *SessionConn, 1)
+	go func() {
+		res, err := PerformHandshake(sConn, true, sPriv)
+		if err != nil {
+			sCh <- nil
+			return
+		}
+		sCh <- res.Session
+	}()
+	cRes, err := PerformHandshake(cConn, false, cPriv)
+	if err != nil {
+		t.Fatalf("client handshake failed: %v", err)
+	}
+	sSess := <-sCh
+	if sSess == nil {
+		t.Fatalf("server handshake failed")
+	}
+
+	wantHello := SessionHello{Version: 1, Mode: ModeRoom, KnockRequired: true, MaxPeers: 6}
+	go func() {
+		_ = SendSessionHello(sSess, wantHello)
+		_ = SendSessionDecision(sSess, false, "room passcode incorrect")
+	}()
+
+	gotHello, err := ReadSessionHello(cRes.Session)
+	if err != nil {
+		t.Fatalf("ReadSessionHello failed: %v", err)
+	}
+	if gotHello != wantHello {
+		t.Fatalf("ReadSessionHello got %+v, want %+v", gotHello, wantHello)
+	}
+
+	gotDec, err := ReadSessionDecision(cRes.Session)
+	if err != nil {
+		t.Fatalf("ReadSessionDecision failed: %v", err)
+	}
+	if gotDec.Accepted || gotDec.Reason != "room passcode incorrect" {
+		t.Fatalf("ReadSessionDecision got %+v, want rejected with reason", gotDec)
+	}
+}

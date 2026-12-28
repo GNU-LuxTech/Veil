@@ -13,6 +13,8 @@ import (
 
 	"github.com/GNU-LuxTech/Veil/internal/crypto"
 	"github.com/GNU-LuxTech/Veil/internal/diag"
+	"github.com/GNU-LuxTech/Veil/internal/protocol"
+	"github.com/GNU-LuxTech/Veil/internal/room"
 	"github.com/GNU-LuxTech/Veil/internal/vault"
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -40,14 +42,33 @@ func (m *uiModel) restoreVaultIdentity() {
 	}
 }
 
-func (m *uiModel) openSessionOptions(isServer bool) {
+func (m *uiModel) openSessionOptions(isServer, isRoom bool) {
 	m.isServer = isServer
+	m.roomMode = isRoom
+	m.roomIsHost = isRoom && isServer
 	m.optCursor = 0
+	m.roomOptFocus = 0
 	m.optVerbose = diag.IsEnabled()
 	m.optAutoAccept = m.autoAccept
 	m.optBurner = m.burnerMode || m.sessionBurner
+	if m.roomMaxPeers < room.MinPeers || m.roomMaxPeers > room.MaxPeersLimit {
+		m.roomMaxPeers = room.DefaultMaxPeers
+	}
+	m.roomPassInput.SetValue("")
+	m.roomPassInput.Placeholder = "Optional passcode (leave blank for open lobby)..."
+	m.roomPassInput.Blur()
 	m.state = StateSessionOptions
 	m.recalcLayout()
+}
+
+func (m *uiModel) setRoomOptionFocus(idx int) tea.Cmd {
+	m.roomOptFocus = (idx + 3) % 3
+	if m.roomOptFocus == 2 {
+		m.roomPassInput.Focus()
+		return textinput.Blink
+	}
+	m.roomPassInput.Blur()
+	return nil
 }
 
 func (m *uiModel) toggleCurrentSessionOption() {
@@ -125,6 +146,18 @@ func (m uiModel) launchSessionWithOptions() (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if m.roomMode && m.isServer {
+		rawPass := strings.TrimSpace(m.roomPassInput.Value())
+		m.roomPassInput.SetValue("")
+		m.roomPassInput.Blur()
+		crypto.WipeBytes(m.roomPassBuf)
+		if rawPass != "" {
+			m.roomPassBuf = []byte(rawPass)
+		} else {
+			m.roomPassBuf = nil
+		}
+	}
+
 	m.state = StateLoading
 	m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
 	m.recalcLayout()
@@ -152,6 +185,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		if msg.Type == tea.KeyCtrlC {
+			m.cleanupRoomSession(false)
 			if m.sess != nil {
 				m.sess.StopCoverTraffic()
 			}
@@ -433,11 +467,17 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				i, ok := m.list.SelectedItem().(menuItem)
 				if ok && i == "Host a Chat (Listen)" {
 					m.menuStatusMsg = ""
-					m.openSessionOptions(true)
+					m.openSessionOptions(true, false)
+					return m, nil
+				} else if ok && i == "Host a Room (Lobby)" {
+					m.menuStatusMsg = ""
+					m.openSessionOptions(true, true)
 					return m, nil
 				} else if ok && i == "Join a Chat (Connect)" {
 					m.menuStatusMsg = ""
 					m.isServer = false
+					m.roomMode = false
+					m.roomIsHost = false
 					m.state = StateInputAddress
 					m.joinSavingContact = false
 					m.joinStatusMsg = ""
@@ -565,7 +605,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				if targetAddress != "" {
 					m.peerAddress = targetAddress
-					m.openSessionOptions(false)
+					m.openSessionOptions(false, false)
 					return m, nil
 				}
 
@@ -612,8 +652,92 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.textinput, cmd = m.textinput.Update(msg)
 		return m, cmd
 
-	// ── SESSION OPTIONS MODAL (Host / Join Pre-Launch Flags) ────────────────────
+	// ── SESSION OPTIONS MODAL (Host 1:1 / Host Room / Join Pre-Launch Flags) ────
 	case StateSessionOptions:
+		if m.roomMode && m.isServer {
+			if keyMsg, ok := msg.(tea.KeyMsg); ok {
+				switch keyMsg.Type {
+				case tea.KeyEsc:
+					m.roomPassInput.SetValue("")
+					m.roomPassInput.Blur()
+					m.roomMode = false
+					m.roomIsHost = false
+					m.state = StateMainMenu
+					return m, nil
+				case tea.KeyTab, tea.KeyDown:
+					return m, m.setRoomOptionFocus(m.roomOptFocus + 1)
+				case tea.KeyShiftTab, tea.KeyUp:
+					return m, m.setRoomOptionFocus(m.roomOptFocus - 1)
+				case tea.KeyEnter:
+					return m.launchSessionWithOptions()
+				}
+				switch m.roomOptFocus {
+				case 0:
+					switch keyMsg.Type {
+					case tea.KeyLeft:
+						m.optCursor = (m.optCursor + 2) % 3
+						return m, nil
+					case tea.KeyRight:
+						m.optCursor = (m.optCursor + 1) % 3
+						return m, nil
+					case tea.KeySpace:
+						m.toggleCurrentSessionOption()
+						return m, nil
+					default:
+						switch keyMsg.String() {
+						case "h", "H":
+							m.optCursor = (m.optCursor + 2) % 3
+							return m, nil
+						case "l", "L":
+							m.optCursor = (m.optCursor + 1) % 3
+							return m, nil
+						case " ", "x", "X":
+							m.toggleCurrentSessionOption()
+							return m, nil
+						}
+					}
+					return m, nil
+				case 1:
+					switch keyMsg.Type {
+					case tea.KeyLeft:
+						if m.roomMaxPeers > room.MinPeers {
+							m.roomMaxPeers--
+						}
+						return m, nil
+					case tea.KeyRight:
+						if m.roomMaxPeers < room.MaxPeersLimit {
+							m.roomMaxPeers++
+						}
+						return m, nil
+					default:
+						switch keyMsg.String() {
+						case "-", "h", "H":
+							if m.roomMaxPeers > room.MinPeers {
+								m.roomMaxPeers--
+							}
+							return m, nil
+						case "+", "=", "l", "L":
+							if m.roomMaxPeers < room.MaxPeersLimit {
+								m.roomMaxPeers++
+							}
+							return m, nil
+						}
+					}
+					return m, nil
+				case 2:
+					var cmd tea.Cmd
+					m.roomPassInput, cmd = m.roomPassInput.Update(msg)
+					return m, cmd
+				}
+			}
+			if m.roomOptFocus == 2 {
+				var cmd tea.Cmd
+				m.roomPassInput, cmd = m.roomPassInput.Update(msg)
+				return m, cmd
+			}
+			return m, nil
+		}
+
 		if keyMsg, ok := msg.(tea.KeyMsg); ok {
 			switch keyMsg.Type {
 			case tea.KeyLeft, tea.KeyShiftTab:
@@ -687,14 +811,23 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case onionCreatedMsg:
 			m.onion = msg.onion
-			m.gate = newOnionGate(msg.onion)
 			m.copyStatusMsg = ""
+			if m.roomMode && m.roomIsHost {
+				return m, m.startHostedRoom()
+			}
+			m.gate = newOnionGate(msg.onion)
 			m.loadingMsg = "Listening at " + msg.onion.ID + ".onion\nWaiting for connections..."
 			cmds := []tea.Cmd{cmd, acceptFromGateCmd(m.gate, m.myIdentity)}
 			if diag.IsEnabled() && m.t != nil {
 				cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
 			}
 			return m, tea.Batch(cmds...)
+
+		case roomDialedMsg:
+			return m, m.handleRoomDialed(msg)
+
+		case roomJoinedMsg:
+			return m, m.handleRoomJoined(msg)
 
 		case incomingConnectionMsg:
 			m.conn = msg.conn
@@ -723,7 +856,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 			if m.autoAccept && m.peerNick != "" {
-				if _, err := m.conn.Write([]byte{0x01}); err != nil {
+				if err := protocol.SendSessionDecision(m.sess, true, ""); err != nil {
 					m.conn.Close()
 					m.conn = nil
 					m.sess = nil
@@ -813,7 +946,14 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			val := strings.ToLower(msg.String())
 			if val == "y" {
-				m.conn.Write([]byte{0x01})
+				if err := protocol.SendSessionDecision(m.sess, true, ""); err != nil {
+					m.conn.Close()
+					m.conn = nil
+					m.sess = nil
+					m.state = StateFatalError
+					m.fatalError = "Failed to send acceptance signal: " + err.Error()
+					return m, nil
+				}
 				m.messages = []string{}
 				m.enterChatReset()
 				m.appendSystem("E2EE session established with " + m.peerDisplayName() + ". Type /add <name> to save this contact.")
@@ -829,8 +969,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return m, tea.Batch(cmds...)
 			} else if val == "n" || msg.Type == tea.KeyEsc {
-				m.conn.Write([]byte{0x00})
 				if m.sess != nil {
+					_ = protocol.SendSessionDecision(m.sess, false, "connection rejected by peer")
 					m.sess.StopCoverTraffic()
 					m.sess = nil
 				}
@@ -858,14 +998,15 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			switch msg.String() {
 			case "n", "N", "esc":
+				m.cleanupRoomSession(false)
 				if m.sess != nil {
+					if m.isServer {
+						_ = protocol.SendSessionDecision(m.sess, false, "key mismatch rejected by peer")
+					}
 					m.sess.StopCoverTraffic()
 					m.sess = nil
 				}
 				if m.conn != nil {
-					if m.isServer {
-						_, _ = m.conn.Write([]byte{0x00})
-					}
 					m.conn.Close()
 					m.conn = nil
 				}
@@ -878,6 +1019,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					_ = m.t.Close()
 					m.t = nil
 				}
+				m.roomMode = false
+				m.roomIsHost = false
 				m.restoreVaultIdentity()
 				m.state = StateMainMenu
 				m.chatFocus = FocusInput
@@ -885,8 +1028,13 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				diag.Warn("aborted session after key mismatch warning")
 				return m, nil
 			case "y", "Y", "enter":
-				if m.isServer && m.conn != nil {
-					if _, err := m.conn.Write([]byte{0x01}); err != nil {
+				if m.roomMode && !m.roomIsHost {
+					m.peerVerified = false
+					diag.Warn("guest proceeded UNVERIFIED into room after host key mismatch warning")
+					return m, m.proceedRoomGuestJoin()
+				}
+				if m.isServer && m.sess != nil {
+					if err := protocol.SendSessionDecision(m.sess, true, ""); err != nil {
 						m.conn.Close()
 						m.conn = nil
 						m.sess = nil
@@ -1023,6 +1171,10 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case StateFeedback:
 		return m.updateFeedback(msg)
 
+	// ── GUEST ROOM PASSCODE KNOCK ───────────────────────────────────────────────
+	case StateRoomKnock:
+		return m.updateRoomKnock(msg)
+
 	// ── FATAL ERROR ─────────────────────────────────────────────────────────────
 	case StateFatalError:
 		if msg, ok := msg.(tea.KeyMsg); ok {
@@ -1030,6 +1182,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			if msg.Type == tea.KeyEsc {
+				m.cleanupRoomSession(false)
 				if m.onion != nil {
 					_ = m.onion.Close()
 					m.onion = nil
@@ -1039,6 +1192,8 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.t.Close()
 					m.t = nil
 				}
+				m.roomMode = false
+				m.roomIsHost = false
 				m.restoreVaultIdentity()
 				m.state = StateMainMenu
 				m.chatFocus = FocusInput

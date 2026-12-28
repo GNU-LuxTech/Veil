@@ -28,6 +28,15 @@ const (
 	MsgTypeFileResponse byte = 0x02
 	MsgTypeFileChunk    byte = 0x03
 	MsgTypeDummy        byte = 0x04
+
+	// Post-handshake AEAD session control & Ephemeral Group Room frames (v1.0.0-Alpha.6)
+	MsgTypeSessionHello   byte = 0x10
+	MsgTypeSessionControl byte = 0x11
+	MsgTypeRoomKnock      byte = 0x12
+	MsgTypeRoomWelcome    byte = 0x13
+	MsgTypeRoomRoster     byte = 0x14
+	MsgTypeRoomChat       byte = 0x15
+	MsgTypeRoomClosed     byte = 0x16
 )
 
 const (
@@ -148,6 +157,20 @@ func (sc *SessionConn) SendFrame(msgType byte, payload []byte) error {
 			diag.Debug("TX file offer: %dB payload → padded %dB → %dB wire", len(payload), len(pt), len(packet))
 		case MsgTypeFileResponse:
 			diag.Debug("TX file response: %dB payload → padded %dB → %dB wire", len(payload), len(pt), len(packet))
+		case MsgTypeSessionHello:
+			diag.Debug("TX session hello: %dB payload → padded %dB → %dB wire", len(payload), len(pt), len(packet))
+		case MsgTypeSessionControl:
+			diag.Debug("TX session control: %dB payload → padded %dB → %dB wire", len(payload), len(pt), len(packet))
+		case MsgTypeRoomKnock:
+			diag.Debug("TX room knock: %dB payload → padded %dB → %dB wire", len(payload), len(pt), len(packet))
+		case MsgTypeRoomWelcome:
+			diag.Debug("TX room welcome: %dB payload → padded %dB → %dB wire", len(payload), len(pt), len(packet))
+		case MsgTypeRoomRoster:
+			diag.Debug("TX room roster: %dB payload → padded %dB → %dB wire", len(payload), len(pt), len(packet))
+		case MsgTypeRoomChat:
+			diag.Debug("TX room chat: %dB payload → padded %dB → %dB wire (XChaCha20-Poly1305)", len(payload), len(pt), len(packet))
+		case MsgTypeRoomClosed:
+			diag.Debug("TX room closed: %dB payload → padded %dB → %dB wire", len(payload), len(pt), len(packet))
 		}
 	}
 	return nil
@@ -207,6 +230,20 @@ func (sc *SessionConn) ReadFrame() (byte, []byte, error) {
 			diag.Debug("RX file offer: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
 		case MsgTypeFileResponse:
 			diag.Debug("RX file response: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
+		case MsgTypeSessionHello:
+			diag.Debug("RX session hello: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
+		case MsgTypeSessionControl:
+			diag.Debug("RX session control: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
+		case MsgTypeRoomKnock:
+			diag.Debug("RX room knock: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
+		case MsgTypeRoomWelcome:
+			diag.Debug("RX room welcome: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
+		case MsgTypeRoomRoster:
+			diag.Debug("RX room roster: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
+		case MsgTypeRoomChat:
+			diag.Debug("RX room chat: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
+		case MsgTypeRoomClosed:
+			diag.Debug("RX room closed: %dB wire → unpadded %dB payload (Poly1305 MAC valid)", 2+frameLen, len(payload))
 		}
 	}
 	return msgType, payload, nil
@@ -264,6 +301,22 @@ func (sc *SessionConn) StopCoverTraffic() {
 		cancel()
 		sc.coverWG.Wait()
 	}
+}
+
+// SetDeadline sets both read and write deadlines on the underlying stream.
+func (sc *SessionConn) SetDeadline(t time.Time) error {
+	if sc == nil || sc.conn == nil {
+		return nil
+	}
+	return sc.conn.SetDeadline(t)
+}
+
+// SetReadDeadline sets the read deadline on the underlying stream.
+func (sc *SessionConn) SetReadDeadline(t time.Time) error {
+	if sc == nil || sc.conn == nil {
+		return nil
+	}
+	return sc.conn.SetReadDeadline(t)
 }
 
 // Close stops cover traffic and closes the underlying connection.

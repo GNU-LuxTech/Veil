@@ -6,7 +6,7 @@ tags: [veil, cryptography, identity, security, spec]
 status: active
 ---
 
-Back to [[Project Summary]]. Related: [[SAS Verification & TOFU Key Pinning]], [[Tor Integration & Verbose Diagnostics]], [[TUI Architecture & Engineering Decisions]], [[Important Reminders & Follow-Ups]].
+Back to [[Project Summary]]. Related: [[SAS Verification & TOFU Key Pinning]], [[Tor Integration & Verbose Diagnostics]], [[TUI Architecture & Engineering Decisions]], [[Ephemeral Group Rooms & Lobby Architecture]], [[Important Reminders & Follow-Ups]].
 
 # Cryptography & Identity Architecture
 
@@ -79,8 +79,9 @@ sequenceDiagram
     S->>C: 128B [32B X25519 pub | 32B Ed25519 pub | 64B Ed25519 sig]
     Note over C,S: Verify Ed25519 sig, compute X25519 ECDH,<br/>derive directional keys via HKDF-SHA256, init XChaCha20-Poly1305,<br/>derive peer .onion ID & compute SAS
     Note over C: Abort if derived peerAddress != targetAddress (MITM check)
-    Note over S: Wait for operator accept/reject (unless auto-accept)
-    S-->>C: 0x01 (accept) or 0x00 (reject)
+    S->>C: AEAD MsgTypeSessionHello (Mode1to1 or ModeRoom, max_peers, knock_required)
+    Note over S: 1:1: wait for accept/reject (unless auto-accept)<br/>Room: verify optional knock token & /admit
+    S-->>C: AEAD MsgTypeSessionDecision (accepted / reason)
 ```
 
 1. **Ephemeral keygen:** Generate a fresh RAM-only X25519 keypair (`ecdh.X25519().GenerateKey(rand.Reader)`).
@@ -90,9 +91,10 @@ sequenceDiagram
 5. **Key agreement:** Perform X25519 ECDH (`priv.ECDH(peerKey)`) to derive the shared secret.
 6. **Session key derivation (`crypto.go:deriveSessionKeys`, M3 — `2026-12-26`):** Computes a transcript salt `SHA-256("VEIL-SESSION-SALT-v2" || sorted(ephemeralPubs) || sorted(edPubs))`, then derives two distinct directional 32-byte keys via stdlib `crypto/hkdf` (SHA-256): `VEIL-SESSION-C2S-v2` (client→server) and `VEIL-SESSION-S2C-v2` (server→client). Separate directional keys prevent intra-session reflection attacks. Raw ECDH `secret` and derived key slices are wiped via `wipeBytes()`.
 7. **AEAD initialization:** Constructs independent `chacha20poly1305.NewX` send/receive ciphers wrapped inside `sessionConn` (`framing.go`, 24-byte nonce).
-8. **Onion binding & SAS:** Derive the peer's v3 `.onion` ID via `torutil.OnionServiceIDFromV3PublicKey(torutil_ed25519.PublicKey(peerEdPub))`, compute the NATO SAS code & hex fingerprint (`generateSAS`), and base64-encode `peerEdPub` for TOFU pinning.
+8. **Onion binding, SAS & AEAD capability negotiation:** Derive the peer's v3 `.onion` ID via `torutil.OnionServiceIDFromV3PublicKey(torutil_ed25519.PublicKey(peerEdPub))`, compute the pairwise NATO SAS code & hex fingerprint (`crypto.GenerateSAS`, `VEIL-SAS-v1`), and base64-encode `peerEdPub` for TOFU pinning. For guest-to-guest verification inside Group Rooms (where peers lack a direct pairwise ECDH secret), `crypto.IdentityFingerprint(pubKey)` derives a deterministic 4-token NATO + 8-byte hex fingerprint over `SHA-256("VEIL-ID-FP-v1" || ed25519Pub)`.
+   - **Pre-handshake busy/full sentinels:** Busy 1:1 hosts immediately send `VEIL-BUSY-v1` (`ErrHostBusy`, `#38`); full or `/lock`ed room hosts immediately send `VEIL-FULL-v1` (`ErrRoomFull`, `#40`) before performing any ECDH/Ed25519 work.
    - **Dialer MITM check (`dialPeerCmd`):** If `peerAddress != targetAddress`, abort immediately with `MITM DETECTED!`.
-   - **Listener acceptance byte:** After handshake, `dialPeerCmd` blocks reading 1 byte (`0x01` accept / `0x00` reject). Manual acceptance, server-side `autoAccept`, and `StateKeyMismatchWarning` all write `0x01` / `0x00` explicitly.
+   - **AEAD `SessionHello` & `SessionDecision` (`internal/protocol/session.go`, `#40`):** After handshake, hosts send an authenticated padded `MsgTypeSessionHello` (`0x10`, `Mode1to1` vs `ModeRoom`). For 1:1 sessions, manual acceptance, server-side `autoAccept`, and `StateKeyMismatchWarning` all reply via `protocol.SendSessionDecision` (`0x11`, replacing the legacy raw 1-byte `0x01`/`0x00` signal). For `ModeRoom`, see [[Ephemeral Group Rooms & Lobby Architecture]].
 
 ---
 
@@ -112,6 +114,13 @@ Plaintext: [ 1B msgType ] [ 2B BigEndian realLen ] [ payload (realLen bytes) ] [
 | `0x02` | `MsgTypeFileResponse` | `512` bytes | `554B` |
 | `0x03` | `MsgTypeFileChunk` | Fixed `3 + 32768 = 32771` bytes | **`32813B`** (even partial tail chunk) |
 | `0x04` | `MsgTypeDummy` | `512` bytes (silently discarded on read) | `554B` |
+| `0x10` | `MsgTypeSessionHello` | `512` bytes (AEAD capability negotiation: `Mode1to1` / `ModeRoom`) | `554B` |
+| `0x11` | `MsgTypeSessionDecision` | `512` bytes (AEAD accept/reject + optional reason) | `554B` |
+| `0x12` | `MsgTypeRoomKnock` | `512` bytes (optional `VEIL-ROOM-KNOCK-v1` passcode token) | `554B` |
+| `0x13` | `MsgTypeRoomWelcome` | Next multiple of `512` bytes (`roomID`, `joinEpoch`, signed initial roster) | `554B`, … |
+| `0x14` | `MsgTypeRoomChat` | Next multiple of `512` bytes (Ed25519 author-signed `VEIL-ROOM-MSG-v1` envelope) | `554B`, … |
+| `0x15` | `MsgTypeRoomRoster` | Next multiple of `512` bytes (Host-signed `VEIL-ROOM-ROSTER-v1` roster update) | `554B`, … |
+| `0x16` | `MsgTypeRoomClosed` | `512` bytes (clean room shutdown notice) | `554B` |
 
 - **Cover traffic:** `StartCoverTraffic(3s, 12s)` emits `MsgTypeDummy` frames at cryptographically uniform random intervals (`crypto/rand.Int`) while a session is active, serialized via `writeMu` and cleanly stopped on disconnect.
 - **Tamper handling:** Any AEAD or padding-bounds failure returns `ErrFrameTampered`, flagging `[Decryption failed — tampering detected?]` without dropping the session.

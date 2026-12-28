@@ -25,24 +25,40 @@ import (
 // already handling a prompt or active session (12 bytes — cannot collide with a 128B handshake).
 var BusySentinel = []byte("VEIL-BUSY-v1")
 
+// FullSentinel is sent by a group room host before closing an incoming connection when
+// the room is locked, at maximum capacity, or its lobby queue is saturated (12 bytes).
+var FullSentinel = []byte("VEIL-FULL-v1")
+
 // ErrHostBusy indicates the target 1:1 host is already in another active session or prompt.
 var ErrHostBusy = errors.New("host is busy in another active session")
 
-// WriteHostBusy notifies an extra incoming caller that the 1:1 host is busy and closes conn.
-// On TCP connections it half-closes the write side and drains bounded in-flight bytes briefly
-// so a TCP RST does not discard BusySentinel from the caller's receive buffer.
-func WriteHostBusy(conn net.Conn) error {
+// ErrRoomFull indicates the target group room is full, locked, or its lobby queue is saturated.
+var ErrRoomFull = errors.New("room is full or locked")
+
+func writeSentinel(conn net.Conn, sentinel []byte) error {
 	if conn == nil {
 		return nil
 	}
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
-	_, err := conn.Write(BusySentinel)
+	_, err := conn.Write(sentinel)
 	if cw, ok := conn.(interface{ CloseWrite() error }); ok {
 		_ = cw.CloseWrite()
 		_, _ = io.CopyN(io.Discard, conn, 256)
 	}
 	_ = conn.Close()
 	return err
+}
+
+// WriteHostBusy notifies an extra incoming caller that the 1:1 host is busy and closes conn.
+// On TCP connections it half-closes the write side and drains bounded in-flight bytes briefly
+// so a TCP RST does not discard BusySentinel from the caller's receive buffer.
+func WriteHostBusy(conn net.Conn) error {
+	return writeSentinel(conn, BusySentinel)
+}
+
+// WriteRoomFull notifies an incoming caller that the room is full or locked and closes conn.
+func WriteRoomFull(conn net.Conn) error {
+	return writeSentinel(conn, FullSentinel)
 }
 
 // HandshakeResult contains the authenticated peer metadata and initialized encrypted session.
@@ -52,6 +68,7 @@ type HandshakeResult struct {
 	SASCode        string
 	HexFingerprint string
 	PeerPubB64     string
+	PeerEdPub      ed25519.PublicKey
 }
 
 // PerformHandshake runs the signed ephemeral X25519 + Ed25519 handshake, derives directional
@@ -99,6 +116,9 @@ func PerformHandshake(conn net.Conn, isServer bool, myIdentity ed25519.PrivateKe
 		n, readErr := io.ReadFull(conn, peerPayload)
 		if n >= len(BusySentinel) && bytes.Equal(peerPayload[:len(BusySentinel)], BusySentinel) {
 			return nil, ErrHostBusy
+		}
+		if n >= len(FullSentinel) && bytes.Equal(peerPayload[:len(FullSentinel)], FullSentinel) {
+			return nil, ErrRoomFull
 		}
 		if writeErr != nil {
 			return nil, fmt.Errorf("failed to send payload: %w", writeErr)
@@ -155,11 +175,13 @@ func PerformHandshake(conn net.Conn, isServer bool, myIdentity ed25519.PrivateKe
 	diag.Debug("peer onion:      %s.onion", peerAddress)
 	diag.Debug("--- handshake complete ---")
 
+	peerEdCopy := append(ed25519.PublicKey(nil), peerEdPub...)
 	return &HandshakeResult{
 		PeerAddress:    peerAddress,
 		Session:        NewSessionConn(conn, sendAEAD, recvAEAD),
 		SASCode:        sasCode,
 		HexFingerprint: hexFingerprint,
 		PeerPubB64:     peerPubB64,
+		PeerEdPub:      peerEdCopy,
 	}, nil
 }

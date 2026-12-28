@@ -35,8 +35,19 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 4 days · 17 entries
-> > [!abstract]- `2026-12-28` · **4 entries**
+> [!example]- **Week 4** · 4 days · 18 entries
+> > [!abstract]- `2026-12-28` · **5 entries**
+> > > [!note]- `20:13` — Promoted `Ephemeral Group Rooms & Lobby Architecture` Spec (`#40`) & Synced Docs/Vault Hubs
+> > > - **Category:** Spec Update / Documentation / Project Tracking
+> > > - **Summary:** Created GitHub Issue `#40` (`[Feature] Ephemeral Group Rooms & Lobby Architecture (Star Hub + Ed25519 Author Signatures)`, Milestone `#6` `Refinements & Polish`, Project v2 `#6` `Veil Roadmap`, Status `In Progress`), promoted [[Ephemeral Group Rooms & Lobby Architecture]] from `status: draft` to `status: active` matching the shipped `v1.0.0-Alpha.6` wire/crypto/TUI design, and synchronized root `README.md`, vault [[README]], [[Project Summary]], [[TUI Architecture & Engineering Decisions]], and [[Cryptography & Identity Architecture]] (including honest Star Hub threat-model disclosure).
+> > > - **Affected Notes / Files:**
+> > >   - `Core Technical Specifications/Ephemeral Group Rooms & Lobby Architecture.md` — Promoted `status: active` (original `authors: [Mattia]`, `date: 2026-12-28`, `time: "01:52"` preserved); documented AEAD `SessionHello`/`SessionDecision`, `VEIL-FULL-v1`, `VEIL-ROOM-KNOCK-v1`, `(joinEpoch, seq)` `VEIL-ROOM-MSG-v1`, `VEIL-ROOM-ROSTER-v1`, `VEIL-ID-FP-v1`, `StateRoomKnock`, room commands, and Host threat model.
+> > >   - `README.md` & `Master Hubs & Overview/README.md` — Synced Ephemeral Group Rooms features, AEAD Handshake Mermaid diagram, `--room`/`--max-peers` flags, room usage & slash commands, Star Hub threat-model caveat, and Active Refinements checklist (Rule 5).
+> > >   - `Master Hubs & Overview/Project Summary.md` — Added `internal/room/` (10 internal packages), updated TUI to 16 states, updated What Veil Is NOT / Threat Model / Active Refinements (`#40`), and synced Section 5 Vault Notes Map (Rule 6).
+> > >   - `Core Technical Specifications/TUI Architecture & Engineering Decisions.md` & `Cryptography & Identity Architecture.md` — Synced 16-state machine (`StateRoomKnock`, `Host a Room (Lobby)`, room slash commands), AEAD `SessionHello`/`SessionDecision`, `VEIL-ID-FP-v1`, and `0x10`–`0x16` wire framing table.
+> > >   - GitHub `GNU-LuxTech/Veil` — Opened Issue `#40` (`enhancement`, `crypto`, `tor`, `security`, `tui`) and linked to Project v2 `#6` (`Veil Roadmap`, `In Progress`).
+> > > - **Verification:** Verified zero broken `[[WikiLinks]]` across `Veil_Obsidian_Vault/`, Rule 1 immutable frontmatter preserved, exact Week 4 / Day counters across both logs, and zero mutating Git commands run.
+> > > - **Follow-Ups:** Commit & push `#40` + docs on Mattia's approval; close `#40` and mark `Done` on `Veil Roadmap` after push.
 > > > [!note]- `19:09` — Synced Stale Docs & Technical Specs to `v1.0.0-Alpha.5` and Removed Stray `veil.exe~`
 > > > - **Category:** Documentation / Repository Hygiene
 > > > - **Summary:** Cleaned up stale pre-`Alpha.4`/`Alpha.5` references uncovered during the full parent-workspace scan (Handshake Mermaid diagrams, encrypted `contacts.json` note, Threat Model summary, and Active Refinements roadmap across root `README.md`, vault [[README]], [[Project Summary]], [[Cryptography & Identity Architecture]], and [[SAS Verification & TOFU Key Pinning]]) and deleted the stray gitignored `veil.exe~` backup binary from `Veil_App/`.

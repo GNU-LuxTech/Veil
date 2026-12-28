@@ -23,6 +23,7 @@ func TestShouldShowSplashFlagRouting(t *testing.T) {
 		{name: "auto-accept interactive launch", cfg: Config{AutoAccept: true}, want: true},
 		{name: "quiet suppresses splash", cfg: Config{Quiet: true}, want: false},
 		{name: "listen bypasses splash", cfg: Config{Listen: true}, want: false},
+		{name: "room bypasses splash", cfg: Config{RoomMode: true}, want: false},
 		{name: "connect bypasses splash", cfg: Config{Connect: "example.onion"}, want: false},
 		{name: "change-passphrase bypasses splash", cfg: Config{ChangePass: true}, want: false},
 		{name: "burner with listen bypasses splash", cfg: Config{BurnerMode: true, Listen: true}, want: false},

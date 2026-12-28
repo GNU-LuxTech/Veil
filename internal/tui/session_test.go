@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
-	"io"
 	"net"
 	"testing"
 	"time"
@@ -74,11 +73,38 @@ func TestChangePassphraseStateFlow(t *testing.T) {
 	}
 }
 
-func TestServerAutoAcceptAndMismatchSendsAcceptByte(t *testing.T) {
-	t.Run("autoAccept writes 0x01", func(t *testing.T) {
-		serverConn, clientConn := net.Pipe()
-		defer serverConn.Close()
-		defer clientConn.Close()
+func newConnectedSessionPair(t *testing.T) (serverConn, clientConn net.Conn, serverSess, clientSess *protocol.SessionConn) {
+	t.Helper()
+	_, cPriv, _ := ed25519.GenerateKey(rand.Reader)
+	_, sPriv, _ := ed25519.GenerateKey(rand.Reader)
+	clientConn, serverConn = net.Pipe()
+	t.Cleanup(func() {
+		_ = clientConn.Close()
+		_ = serverConn.Close()
+	})
+	sCh := make(chan *protocol.SessionConn, 1)
+	go func() {
+		res, err := protocol.PerformHandshake(serverConn, true, sPriv)
+		if err != nil {
+			sCh <- nil
+			return
+		}
+		sCh <- res.Session
+	}()
+	cRes, err := protocol.PerformHandshake(clientConn, false, cPriv)
+	if err != nil {
+		t.Fatalf("client handshake failed: %v", err)
+	}
+	serverSess = <-sCh
+	if serverSess == nil {
+		t.Fatalf("server handshake failed")
+	}
+	return serverConn, clientConn, serverSess, cRes.Session
+}
+
+func TestServerAutoAcceptAndMismatchSendsAcceptDecision(t *testing.T) {
+	t.Run("autoAccept sends AEAD accepted decision", func(t *testing.T) {
+		serverConn, _, serverSess, clientSess := newConnectedSessionPair(t)
 
 		m := initialModel(map[string]vault.Contact{
 			"alice": {Name: "Alice", Address: "aliceaddr", PubKey: "samekey", Verified: true},
@@ -87,20 +113,20 @@ func TestServerAutoAcceptAndMismatchSendsAcceptByte(t *testing.T) {
 		m.isServer = true
 		m.autoAccept = true
 
-		gotCh := make(chan byte, 1)
+		decCh := make(chan protocol.SessionDecision, 1)
 		errCh := make(chan error, 1)
 		go func() {
-			b := make([]byte, 1)
-			_, err := io.ReadFull(clientConn, b)
+			dec, err := protocol.ReadSessionDecision(clientSess)
 			if err != nil {
 				errCh <- err
 				return
 			}
-			gotCh <- b[0]
+			decCh <- dec
 		}()
 
 		updated, _ := m.Update(incomingConnectionMsg{
 			conn:        serverConn,
+			sess:        serverSess,
 			peerAddress: "aliceaddr",
 			peerPubB64:  "samekey",
 		})
@@ -109,31 +135,29 @@ func TestServerAutoAcceptAndMismatchSendsAcceptByte(t *testing.T) {
 		}
 		select {
 		case err := <-errCh:
-			t.Fatalf("client failed reading accept byte: %v", err)
-		case b := <-gotCh:
-			if b != 0x01 {
-				t.Fatalf("got accept byte 0x%02x, want 0x01", b)
+			t.Fatalf("client failed reading AEAD decision: %v", err)
+		case dec := <-decCh:
+			if !dec.Accepted {
+				t.Fatalf("got decision %+v, want Accepted=true", dec)
 			}
 		case <-time.After(2 * time.Second):
-			t.Fatalf("client hung waiting for 0x01 accept byte")
+			t.Fatalf("client hung waiting for AEAD accept decision")
 		}
 	})
 
-	t.Run("mismatch accept writes 0x01", func(t *testing.T) {
-		serverConn, clientConn := net.Pipe()
-		defer serverConn.Close()
-		defer clientConn.Close()
+	t.Run("mismatch accept sends AEAD accepted decision", func(t *testing.T) {
+		serverConn, _, serverSess, clientSess := newConnectedSessionPair(t)
 
 		m := initialModel(map[string]vault.Contact{}, false)
 		m.state = StateKeyMismatchWarning
 		m.isServer = true
 		m.conn = serverConn
+		m.sess = serverSess
 
-		gotCh := make(chan byte, 1)
+		decCh := make(chan protocol.SessionDecision, 1)
 		go func() {
-			b := make([]byte, 1)
-			if _, err := io.ReadFull(clientConn, b); err == nil {
-				gotCh <- b[0]
+			if dec, err := protocol.ReadSessionDecision(clientSess); err == nil {
+				decCh <- dec
 			}
 		}()
 
@@ -142,30 +166,28 @@ func TestServerAutoAcceptAndMismatchSendsAcceptByte(t *testing.T) {
 			t.Fatalf("expected StateChat, got %v", updated.(uiModel).state)
 		}
 		select {
-		case b := <-gotCh:
-			if b != 0x01 {
-				t.Fatalf("got byte 0x%02x, want 0x01", b)
+		case dec := <-decCh:
+			if !dec.Accepted {
+				t.Fatalf("got decision %+v, want Accepted=true", dec)
 			}
 		case <-time.After(2 * time.Second):
-			t.Fatalf("client hung waiting for 0x01 on mismatch override")
+			t.Fatalf("client hung waiting for AEAD accept on mismatch override")
 		}
 	})
 
-	t.Run("mismatch reject writes 0x00", func(t *testing.T) {
-		serverConn, clientConn := net.Pipe()
-		defer serverConn.Close()
-		defer clientConn.Close()
+	t.Run("mismatch reject sends AEAD rejected decision", func(t *testing.T) {
+		serverConn, _, serverSess, clientSess := newConnectedSessionPair(t)
 
 		m := initialModel(map[string]vault.Contact{}, false)
 		m.state = StateKeyMismatchWarning
 		m.isServer = true
 		m.conn = serverConn
+		m.sess = serverSess
 
-		gotCh := make(chan byte, 1)
+		decCh := make(chan protocol.SessionDecision, 1)
 		go func() {
-			b := make([]byte, 1)
-			if _, err := io.ReadFull(clientConn, b); err == nil {
-				gotCh <- b[0]
+			if dec, err := protocol.ReadSessionDecision(clientSess); err == nil {
+				decCh <- dec
 			}
 		}()
 
@@ -174,12 +196,12 @@ func TestServerAutoAcceptAndMismatchSendsAcceptByte(t *testing.T) {
 			t.Fatalf("expected StateMainMenu, got %v", updated.(uiModel).state)
 		}
 		select {
-		case b := <-gotCh:
-			if b != 0x00 {
-				t.Fatalf("got byte 0x%02x, want 0x00", b)
+		case dec := <-decCh:
+			if dec.Accepted {
+				t.Fatalf("got decision %+v, want Accepted=false", dec)
 			}
 		case <-time.After(2 * time.Second):
-			t.Fatalf("client hung waiting for 0x00 on mismatch reject")
+			t.Fatalf("client hung waiting for AEAD reject on mismatch reject")
 		}
 	})
 }

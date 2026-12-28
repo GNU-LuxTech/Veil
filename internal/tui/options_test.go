@@ -175,7 +175,12 @@ func TestHostAndJoinSessionOptionsModalFlow(t *testing.T) {
 	}
 
 	// 2. Join flow: Main Menu -> Join a Chat -> Pick Alice -> Enter -> Join Session Options -> Esc returns to Join.
-	m.list.Select(1)
+	for idx, item := range m.list.Items() {
+		if mi, ok := item.(menuItem); ok && mi == "Join a Chat (Connect)" {
+			m.list.Select(idx)
+			break
+		}
+	}
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(uiModel)
 	if m.state != StateInputAddress {
@@ -198,7 +203,7 @@ func TestHostAndJoinSessionOptionsModalFlow(t *testing.T) {
 
 	// 3. Global burner mode locks the Burner checkbox ON.
 	bm := initialModel(map[string]vault.Contact{}, true)
-	bm.openSessionOptions(true)
+	bm.openSessionOptions(true, false)
 	updated, _ = bm.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
 	bm = updated.(uiModel)
 	bm.optCursor = 2
@@ -233,7 +238,7 @@ func TestPreSessionCardHintsAndFootersStaySingleLine(t *testing.T) {
 	assertSingleLine(t, "Create Vault", m.View(), "Create a master passphrase to secure your local identity:")
 
 	// Host Session Options hints (all 3 options) must each fit on one line.
-	m.openSessionOptions(true)
+	m.openSessionOptions(true, false)
 	for i, want := range []string{
 		"Open RAM-only split diagnostics drawer from Tor boot.",
 		"Auto-accept incoming connections & file offers from saved contacts.",

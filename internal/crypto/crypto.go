@@ -124,3 +124,23 @@ func GenerateSAS(pubKey1, pubKey2 ed25519.PublicKey, secret []byte) (sasCode str
 	hexFingerprint = fmt.Sprintf("%X-%X-%X-%X", digest[4:6], digest[6:8], digest[8:10], digest[10:12])
 	return sasCode, hexFingerprint
 }
+
+// IdentityFingerprint computes a deterministic 4-token NATO phonetic code and 8-byte
+// (16 hex char) formatted fingerprint for a single Ed25519 public key using domain separation
+// ("VEIL-ID-FP-v1"). Used for guest-to-guest verification in group rooms where peers do not
+// share a direct pairwise ECDH secret.
+func IdentityFingerprint(pubKey ed25519.PublicKey) (natoCode string, hexFingerprint string) {
+	h := sha256.New()
+	h.Write([]byte("VEIL-ID-FP-v1"))
+	h.Write(pubKey)
+	digest := h.Sum(nil)
+
+	w1 := natoAlphabet[int(digest[0])%len(natoAlphabet)]
+	w2 := natoAlphabet[int(digest[1])%len(natoAlphabet)]
+	w3 := natoAlphabet[int(digest[2])%len(natoAlphabet)]
+	w4 := natoAlphabet[int(digest[3])%len(natoAlphabet)]
+
+	natoCode = fmt.Sprintf("%s - %s - %s - %s", w1, w2, w3, w4)
+	hexFingerprint = fmt.Sprintf("%X-%X-%X-%X", digest[4:6], digest[6:8], digest[8:10], digest[10:12])
+	return natoCode, hexFingerprint
+}

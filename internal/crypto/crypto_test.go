@@ -101,3 +101,31 @@ func TestDirectionalHKDFRejectsReflection(t *testing.T) {
 		t.Fatalf("client failed to open server frame: %v", err)
 	}
 }
+
+func TestIdentityFingerprintDeterministicAndDistinct(t *testing.T) {
+	pubA, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("GenerateKey A failed: %v", err)
+	}
+	pubB, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("GenerateKey B failed: %v", err)
+	}
+
+	nato1, fp1 := IdentityFingerprint(pubA)
+	nato2, fp2 := IdentityFingerprint(pubA)
+	if nato1 != nato2 || fp1 != fp2 {
+		t.Fatalf("IdentityFingerprint not deterministic: (%q,%q) vs (%q,%q)", nato1, fp1, nato2, fp2)
+	}
+	if len(strings.Split(nato1, " - ")) != 4 {
+		t.Fatalf("expected 4 NATO tokens, got %q", nato1)
+	}
+	if len(fp1) != 19 {
+		t.Fatalf("unexpected fingerprint format %q (len=%d)", fp1, len(fp1))
+	}
+
+	natoB, fpB := IdentityFingerprint(pubB)
+	if nato1 == natoB && fp1 == fpB {
+		t.Fatalf("distinct Ed25519 keys produced identical identity fingerprint")
+	}
+}

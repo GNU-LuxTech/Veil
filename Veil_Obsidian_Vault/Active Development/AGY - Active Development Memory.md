@@ -42,8 +42,22 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 3 days · 20 entries
-> > [!abstract]- `2026-12-28` · **6 entries**
+> [!example]- **Week 4** · 3 days · 21 entries
+> > [!abstract]- `2026-12-28` · **7 entries**
+> > > [!note]- `20:13` — Implemented `#40` (`v1.0.0-Alpha.6`): Ephemeral Group Rooms & Lobby Architecture (Star Hub + Ed25519 Author Signatures)
+> > > - **Category:** Feature / Crypto / Protocol / Tor / TUI
+> > > - **Summary:** Built Ephemeral Group Rooms & Lobby (`2–8` participants) directly on Veil's Tor v3 Onion Service + padded AEAD transport stack. Upgraded post-handshake negotiation to authenticated padded AEAD `SessionHello`/`SessionDecision` (replacing raw `0x01`/`0x00` bytes and adding `VEIL-FULL-v1` zero-CPU rejection for full/locked rooms), introduced the acyclic `internal/room/` Star Hub & Guest Client with per-message Ed25519 author signatures (`VEIL-ROOM-MSG-v1` bound to `roomID || authorPub || joinEpoch || seq || len || body`), Host-signed monotonic rosters (`VEIL-ROOM-ROSTER-v1`), optional constant-time AEAD knock passcodes (`VEIL-ROOM-KNOCK-v1`), non-blocking buffered per-peer fan-out, guest-to-guest `VEIL-ID-FP-v1` identity fingerprints + TOFU contact matching, Main Menu `Host a Room (Lobby)` + Host Room Options modal (`Max Participants 2–8`, masked passcode), `StateRoomKnock` (16th TUI state), `--room`/`--max-peers` CLI flags, and full room moderation slash commands (`/who`, `/admit`, `/deny`, `/kick`, `/lock`, `/unlock`, `/sas [peer]`, `/add <peer> <nick>`, `/copy`, Option A `/send` guard).
+> > > - **Affected Files:**
+> > >   - `internal/crypto/crypto.go`, `crypto_test.go` — Added deterministic `IdentityFingerprint(pubKey)` (`VEIL-ID-FP-v1`) and unit tests.
+> > >   - `internal/protocol/framing.go`, `handshake.go`, `session.go` *(new)*, `protocol_test.go` — Added `MsgTypeSessionHello` (`0x10`) through `MsgTypeRoomClosed` (`0x16`), `FullSentinel` (`"VEIL-FULL-v1"`), `ErrRoomFull`, `WriteRoomFull`, `HandshakeResult.PeerEdPub`, `SessionConn.SetDeadline`/`SetReadDeadline`, AEAD `SendSessionHello`/`ReadSessionHello`/`SendSessionDecision`/`ReadSessionDecision`, and round-trip/sentinel tests.
+> > >   - `internal/room/envelope.go`, `hub.go`, `client.go`, `room_test.go` *(new package)* — Implemented canonical Ed25519 author signing/verification with `(joinEpoch, seq)` rejoin-safe anti-replay, Host-signed rosters, constant-time knock token hashing, Star Hub fan-out (dropping stalled peers independently), Guest Client tamper detection, and adversarial/stall tests.
+> > >   - `cmd/veil/main.go`, `internal/tui/{room.go,room_test.go}` *(new)*, `internal/tui/{model,commands,layout,view,update,chat,panic,session_test,options_test,splash_test,tui_layout_test,verbose_test}.go` — Wired `--room`/`--max-peers`, Main Menu `Host a Room (Lobby)`, Host Room Options modal, `StateRoomKnock`, room header badges, room slash commands, guest-to-guest `/sas` & `/add`, panic Hub/RAM scrubbing, and end-to-end TUI + `80×24` exact row-budget tests.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test -count=1 ./...` — Passed across all 10 internal packages (`canary`, `clipboard`, `crypto`, `diag`, `protocol`, `room`, `skull`, `tor`, `tui`, `vault`).
+> > >   - `go build -o veil.exe ./cmd/veil`, `GOOS=linux GOARCH=amd64 go build`, and `.\veil.exe --help` — All passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Upgrades 1:1 & Room control signaling from raw cleartext bytes to padded AEAD frames and adds Ed25519 author-signed group messages + Host-signed rosters; explicitly documents the Star Hub Host visibility/moderation threat model. Experimental/unaudited disclaimer preserved accurately.
+> > > - **Follow-Ups:** Live 3-terminal Tor smoke test (`.\veil.exe --room` + 2 dialing guests), commit & push on Mattia's approval (`Closes #40`), then cut `v1.0.0-Alpha.6` when ready.
 > > > [!note]- `02:11` — Widened Centered Pre-Session Cards & Added Anti-Wrap Regression Test
 > > > - **Category:** Bug Fix / TUI / Polish
 > > > - **Summary:** Eliminated 1-word wrapping across Main Menu (`panic`), Host Session Options (`Auto-Accept` and `Burner` hints), Feedback Step `1/3` (`Security Notice` hint), Feedback Step `3/3` (OPSEC note & outside-Tor confirmation, also removing a duplicate `"external"` word), and `Create Vault` by widening the centered card widths in `layout.go` while keeping narrow-terminal clamping via `cardOuterWidth()`.
