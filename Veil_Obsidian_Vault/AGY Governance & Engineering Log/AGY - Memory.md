@@ -35,8 +35,19 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 4 days · 14 entries
-> > [!abstract]- `2026-12-28` · **1 entry**
+> [!example]- **Week 4** · 4 days · 15 entries
+> > [!abstract]- `2026-12-28` · **2 entries**
+> > > [!note]- `01:56` — Logged `Ephemeral Group Rooms & Lobby Architecture` Spec (Candidate `v1.0.0-Alpha.6`), Opened `#38` & Synced `Draft v1.0.0-alpha.5`
+> > > - **Category:** Architecture Spec / Documentation / Project Tracking
+> > > - **Summary:** Captured the multi-peer Ephemeral Group Rooms & Lobby architecture brainstorm (Star Hub + Ed25519 author-signed envelopes `"VEIL-ROOM-MSG-v1" || roomID || uint64(seq) || body`, trade-offs vs. Full Mesh, room lifecycle/evaporation on Host exit or `/panic`/`/nuke`, lobby admission, threat model, and phased rollout plan) as a `status: draft` technical spec candidate for `v1.0.0-Alpha.6`, registered it in [[Project Summary]] (Rule 6), opened GitHub Issue `#38` on Milestone `#6` (`Refinements & Polish`) and Project `#6` (`Veil Roadmap`, `In Progress`), and synced [[TUI Architecture & Engineering Decisions]] and [[Draft v1.0.0-alpha.5]] with `#38` (and `#37`'s commit SHA `3bae93b`).
+> > > - **Affected Notes / Files:**
+> > >   - `Core Technical Specifications/Ephemeral Group Rooms & Lobby Architecture.md` — Created `status: draft` architecture specification (`authors: [Mattia]`, backlinked to [[Project Summary]]).
+> > >   - `Master Hubs & Overview/Project Summary.md` — Registered [[Ephemeral Group Rooms & Lobby Architecture]] in Section 2 tree and Section 5 Vault Notes Map.
+> > >   - `Core Technical Specifications/TUI Architecture & Engineering Decisions.md` — Documented `onionGate` + `VEIL-BUSY-v1` (`#38`), cross-linked [[Ephemeral Group Rooms & Lobby Architecture]], and synced `Feedback` in `StateMainMenu`.
+> > >   - `Active Development/Releases/Draft v1.0.0-alpha.5.md` — Added `#38` to Website copy (`Fixed` + `tldr`), GitHub `--stub` TL;DR, and Section 3 inventory (`#26`–`#38`), and updated `#37` commit SHA (`3bae93b`).
+> > >   - GitHub `GNU-LuxTech/Veil` — Created Issue `#38` (`tor`, `tui`, Milestone `#6`) and linked to Project v2 `#6` (`Veil Roadmap`, Status `In Progress`).
+> > > - **Verification:** Verified zero broken `[[WikiLinks]]` across `Veil_Obsidian_Vault/`, Rule 1 frontmatter (`authors: [Mattia]`), Rule 6 registration, exact Week 4 / Day counters across both logs, and zero mutating Git commands run.
+> > > - **Follow-Ups:** Commit `#38` and vault docs upon Mattia's approval; revisit [[Ephemeral Group Rooms & Lobby Architecture]] when scoping `v1.0.0-Alpha.6`.
 > > > [!note]- `00:32` — Removed Archived `Unreleased (Post v1.0.0-alpha.3).md` & Created `Draft v1.0.0-alpha.5.md` (Website + GitHub Release Copy)
 > > > - **Category:** Release Engineering / Documentation / Vault Structure
 > > > - **Summary:** Removed the obsolete archived `Unreleased (Post v1.0.0-alpha.3).md` draft, replaced the post-`alpha.4` staging note with [[Draft v1.0.0-alpha.5]] containing ready-to-paste `Veil_Website` changelog markdown (`content/changelog/v1.0.0-alpha.5.md`), GitHub Release `--stub` copy, and the `#26`–`#35` commit inventory, updated [[Project Summary]] (Rule 6), and scrubbed all retired `Unreleased` WikiLinks across `Releases/` and historical log entries so zero broken WikiLinks remain.

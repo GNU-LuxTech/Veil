@@ -42,8 +42,20 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 3 days · 18 entries
-> > [!abstract]- `2026-12-28` · **4 entries**
+> [!example]- **Week 4** · 3 days · 19 entries
+> > [!abstract]- `2026-12-28` · **5 entries**
+> > > [!note]- `01:56` — Implemented `#38`: Immediate `"Host is busy"` Rejection Gate (`onionGate` + `VEIL-BUSY-v1`) for Busy 1:1 Hosts
+> > > - **Category:** Bug Fix / Protocol / Tor / TUI
+> > > - **Summary:** Eliminated the silent TCP-backlog hang when a second peer dials a 1:1 Veil host that is already handling an incoming prompt, key-mismatch warning, or active session. Added a 12-byte `protocol.BusySentinel` (`"VEIL-BUSY-v1"`), `protocol.ErrHostBusy`, and TCP-safe `protocol.WriteHostBusy` (write half-close + bounded 256-byte drain under a 2s deadline so TCP RST cannot drop the sentinel from the caller's receive buffer). Replaced single-call `onion.Accept()` with a single-goroutine `onionGate` (`atomic.Bool` + `chan net.Conn`) that rejects extra callers concurrently with zero ECDH/Ed25519 CPU cost, releases cleanly on prompt rejection or failed handshakes, and surfaces `ErrHostBusy` on the dialer as a clear `"Host is busy"` screen.
+> > > - **Affected Files:**
+> > >   - `internal/protocol/handshake.go` & `internal/protocol/protocol_test.go` — Added `BusySentinel`, `ErrHostBusy`, TCP-safe `WriteHostBusy()`, client-side sentinel detection in `PerformHandshake` (checked before `writeErr`/`readErr`), and `TestPerformHandshakeDetectsHostBusySentinel`.
+> > >   - `internal/tui/commands.go`, `model.go`, `update.go`, `panic.go` & `session_test.go` — Added `onionGate` (`newOnionGate`, `release`), `acceptFromGateCmd`, `"Host is busy"` handling in `dialPeerCmd`, lifecycle wiring across `onionCreatedMsg`/`StatePrompt`/`StateKeyMismatchWarning`/`StateFatalError`/`wipeModelMemory`, and `TestOnionGateRejectsSecondCallerWhenBusyAndAcceptsAfterRelease`.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test ./...` — Passed across all 9 internal packages including `TestPerformHandshakeDetectsHostBusySentinel` and `TestOnionGateRejectsSecondCallerWhenBusyAndAcceptsAfterRelease`.
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux `amd64` cross-compile — Both passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Busy rejections perform zero ECDH/Ed25519 work (DoS-resistant against busy-host floods) and avoid leaking peer metadata; cryptography, Tor routing, and experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Live-test 2 concurrent dialers against a hosted `.onion`, then commit locally or push (`Closes #38`).
 > > > [!note]- `01:18` — Implemented `#37`: Zero-Backend Guided 3-Step Feedback Wizard (`StateFeedback`), `/feedback` & `--feedback`
 > > > - **Category:** Feature / TUI / OPSEC
 > > > - **Summary:** Built Option A's zero-backend, zero-telemetry guided feedback workflow preserving Veil's zero-central-servers guarantee. Added `StateFeedback` (15th state, Main Menu → `Feedback`): Step `1/3` category selector (`Bug Report`, `Feature / Idea`, `Security Notice`), Step `2/3` Title + multi-line Details + sanitized env toggle (`OS/arch/Go` only, handling Windows `KeyRunes{' '}` Spacebar), and Step `3/3` delivery options with an explicit outside-Tor `[y/N]` confirmation gate before launching allowlisted pre-filled GitHub Issue or `mailto:contact@gnuluxtech.com` URLs (`rundll32 url.dll,FileProtocolHandler` on Windows, `open` on macOS, `xdg-open` on Linux) plus offline Win+V-excluded safe clipboard copy. `Security Notice` disables public GitHub Issue actions and routes strictly to private email. Also added local in-chat `/feedback`, CLI `--feedback`, and panic memory scrubbing of feedback drafts.

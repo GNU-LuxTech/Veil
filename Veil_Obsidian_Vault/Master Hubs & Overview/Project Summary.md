@@ -107,7 +107,8 @@ Veil_App/
     │   ├── Cryptography & Identity Architecture.md # Identity persistence, Argon2id/XChaCha20, handshake & framing
     │   ├── SAS Verification & TOFU Key Pinning.md  # VEIL-SAS-v1, interactive modal, mismatch warning & contacts.json
     │   ├── Tor Integration & Verbose Diagnostics.md # Embedded tor.exe, bine control port & -v mode
-    │   ├── TUI Architecture & Engineering Decisions.md # 11-state Bubble Tea machine, splash, file transfer & ADRs
+    │   ├── TUI Architecture & Engineering Decisions.md # 15-state Bubble Tea machine, splash, file transfer & ADRs
+    │   ├── Ephemeral Group Rooms & Lobby Architecture.md # Draft Alpha.6 spec: Star Hub + Ed25519 author-signed Tor lobbies
     │   └── CI-CD & Release Pipeline.md     # GitHub Actions CI/release workflows, offline PGP & Veil_Website handoff
     ├── Active Development/
     │   ├── AGY - Active Development Memory.md # 5-tier Go/Tor/crypto/TUI work log (with Jul–Sep 2026 backfill)
@@ -234,7 +235,8 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [[Cryptography & Identity Architecture]] — Identity persistence trade-off, Argon2id + XChaCha20-Poly1305 at rest, 8-step handshake, and wire framing.
 - [[SAS Verification & TOFU Key Pinning]] — `VEIL-SAS-v1` NATO code, `/sas` & `/verify` modal, TOFU mismatch warnings, and `contacts.json`.
 - [[Tor Integration & Verbose Diagnostics]] — Embedded `tor.exe`, `bine` control protocol, `-v` stderr diagnostics, and privacy-by-construction.
-- [[TUI Architecture & Engineering Decisions]] — 11-state Bubble Tea machine, splash screen, file transfer protocol, slash commands, and ADRs.
+- [[TUI Architecture & Engineering Decisions]] — 15-state Bubble Tea machine, splash screen, centered cards, feedback wizard, file transfer, slash commands, and ADRs.
+- [[Ephemeral Group Rooms & Lobby Architecture]] — Draft `Alpha.6` specification for invite-only Tor lobbies (Star Hub + Ed25519 author-signed messages, `/who`, `/kick`, `/admit`).
 - [[CI-CD & Release Pipeline]] — GitHub Actions CI/release workflows, offline PGP signing, and `Veil_Website` `--stub` handoff runbook.
 
 ### `Active Development/`
