@@ -608,7 +608,7 @@ func (m uiModel) renderFeedbackCard() string {
 				"  " + verboseInfoStyle.Render("[2] Copy security report safely") + "    " + InfoStyle.Render("(offline · Win+V excluded)"),
 				"  " + verboseInfoStyle.Render("[3] Copy "+ContactEmail) + "  " + InfoStyle.Render("(offline · Win+V excluded)"),
 			}
-			opsecLine = PromptStyle.Copy().Width(innerW).Render("Security reports go privately to " + ContactEmail + " — never public GitHub.")
+			opsecLine = PromptStyle.Copy().Width(innerW).Render("Private disclosure: " + ContactEmail + " only — never public GitHub.")
 		} else {
 			options = []string{
 				"  " + verboseInfoStyle.Render("[1] Open pre-filled GitHub Issue") + "   " + InfoStyle.Render("(browser, outside Tor)"),
@@ -634,7 +634,7 @@ func (m uiModel) renderFeedbackCard() string {
 
 		if m.feedbackConfirmURL != "" {
 			confirmText := ErrorStyle.Copy().Width(innerW).Render(
-				"⚠ Launch external " + m.feedbackConfirmLabel + " OUTSIDE Tor? Your normal IP/OS network will be used. [y/N]",
+				"⚠ Launch " + m.feedbackConfirmLabel + " OUTSIDE Tor? Uses your regular network. [y/N]",
 			)
 			parts = append(parts, "", confirmText)
 			footerHint = "[y] launch outside Tor · [n/Esc] cancel"

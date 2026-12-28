@@ -42,8 +42,21 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 3 days · 19 entries
-> > [!abstract]- `2026-12-28` · **5 entries**
+> [!example]- **Week 4** · 3 days · 20 entries
+> > [!abstract]- `2026-12-28` · **6 entries**
+> > > [!note]- `02:11` — Widened Centered Pre-Session Cards & Added Anti-Wrap Regression Test
+> > > - **Category:** Bug Fix / TUI / Polish
+> > > - **Summary:** Eliminated 1-word wrapping across Main Menu (`panic`), Host Session Options (`Auto-Accept` and `Burner` hints), Feedback Step `1/3` (`Security Notice` hint), Feedback Step `3/3` (OPSEC note & outside-Tor confirmation, also removing a duplicate `"external"` word), and `Create Vault` by widening the centered card widths in `layout.go` while keeping narrow-terminal clamping via `cardOuterWidth()`.
+> > > - **Affected Files:**
+> > >   - `internal/tui/layout.go` — Widened `passphraseCardWidth` (`60→66`), `mainMenuCardWidth` (`60→66`), `joinCardWidth` (`68→72`), `sessionOptionsCardWidth` (`64→78`), and `feedbackCardWidth` (`74→80`).
+> > >   - `internal/tui/feedback.go` — Tightened Step `3/3` Security Notice OPSEC note and outside-Tor confirmation text (fixing `"Launch external external browser"` duplication) to fit cleanly on 1 line.
+> > >   - `internal/tui/options_test.go` — Added `TestPreSessionCardHintsAndFootersStaySingleLine` covering Main Menu, Create Vault, all 3 Session Options hints, and Feedback Steps `1/3` & `3/3`.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test ./...` — Passed across all 9 internal packages including `TestPreSessionCardHintsAndFootersStaySingleLine`.
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux `amd64` cross-compile — Both passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** TUI layout polish only; cryptography, Tor routing, and experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Live-verify in `.\veil.exe` and commit locally when satisfied.
 > > > [!note]- `01:56` — Implemented `#38`: Immediate `"Host is busy"` Rejection Gate (`onionGate` + `VEIL-BUSY-v1`) for Busy 1:1 Hosts
 > > > - **Category:** Bug Fix / Protocol / Tor / TUI
 > > > - **Summary:** Eliminated the silent TCP-backlog hang when a second peer dials a 1:1 Veil host that is already handling an incoming prompt, key-mismatch warning, or active session. Added a 12-byte `protocol.BusySentinel` (`"VEIL-BUSY-v1"`), `protocol.ErrHostBusy`, and TCP-safe `protocol.WriteHostBusy` (write half-close + bounded 256-byte drain under a 2s deadline so TCP RST cannot drop the sentinel from the caller's receive buffer). Replaced single-call `onion.Accept()` with a single-goroutine `onionGate` (`atomic.Bool` + `chan net.Conn`) that rejects extra callers concurrently with zero ECDH/Ed25519 CPU cost, releases cleanly on prompt rejection or failed handshakes, and surfaces `ErrHostBusy` on the dialer as a clear `"Host is busy"` screen.

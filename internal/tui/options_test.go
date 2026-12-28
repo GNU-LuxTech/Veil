@@ -208,3 +208,53 @@ func TestHostAndJoinSessionOptionsModalFlow(t *testing.T) {
 		t.Fatalf("expected Burner checkbox locked ON when m.burnerMode=true")
 	}
 }
+
+func TestPreSessionCardHintsAndFootersStaySingleLine(t *testing.T) {
+	assertSingleLine := func(t *testing.T, screen, view, want string) {
+		t.Helper()
+		for _, line := range strings.Split(view, "\n") {
+			if strings.Contains(line, want) {
+				return
+			}
+		}
+		t.Fatalf("%s wrapped %q across multiple lines:\n%s", screen, want, view)
+	}
+
+	m := initialModel(map[string]vault.Contact{}, false)
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
+	m = updated.(uiModel)
+
+	// Main Menu footer must fit on one line.
+	m.state = StateMainMenu
+	assertSingleLine(t, "Main Menu", m.View(), "[↑↓] move  ·  [Enter] select  ·  [q] quit  ·  [F12] panic")
+
+	// Create Vault prompt must fit on one line.
+	m.state = StateCreatePassphrase
+	assertSingleLine(t, "Create Vault", m.View(), "Create a master passphrase to secure your local identity:")
+
+	// Host Session Options hints (all 3 options) must each fit on one line.
+	m.openSessionOptions(true)
+	for i, want := range []string{
+		"Open RAM-only split diagnostics drawer from Tor boot.",
+		"Auto-accept incoming connections & file offers from saved contacts.",
+		"Use a throwaway RAM-only .onion identity for this session.",
+	} {
+		m.optCursor = i
+		assertSingleLine(t, "Host Session Options", m.View(), want)
+	}
+
+	// Feedback Step 1/3 Security Notice hint, Step 3/3 OPSEC note, and outside-Tor confirm must each fit on one line.
+	m.state = StateFeedback
+	m.resetFeedbackWizard()
+	m.feedbackCat = FeedbackSecurity
+	assertSingleLine(t, "Feedback Step 1/3", m.View(), "Private disclosure via "+ContactEmail+" (never public GitHub).")
+
+	m.feedbackTitleInput.SetValue("Audit note")
+	m.feedbackStep = 2
+	assertSingleLine(t, "Feedback Step 3/3 Security", m.View(), "Private disclosure: "+ContactEmail+" only — never public GitHub.")
+
+	m.feedbackCat = FeedbackBug
+	m.feedbackConfirmURL = buildGitHubIssueURL(FeedbackBug, "Bug", "Details", true)
+	m.feedbackConfirmLabel = "external browser"
+	assertSingleLine(t, "Feedback Step 3/3 Confirm", m.View(), "Launch external browser OUTSIDE Tor? Uses your regular network. [y/N]")
+}
