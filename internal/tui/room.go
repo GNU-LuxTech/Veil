@@ -176,19 +176,7 @@ func (m uiModel) updateRoomKnock(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyEsc:
 			m.roomPassInput.SetValue("")
 			m.roomKnockErr = ""
-			m.cleanupRoomSession(false)
-			if m.sess != nil {
-				_ = m.sess.Close()
-				m.sess = nil
-			}
-			m.conn = nil
-			if m.t != nil {
-				_ = m.t.Close()
-				m.t = nil
-			}
-			m.restoreVaultIdentity()
-			m.state = StateMainMenu
-			m.recalcLayout()
+			m.leaveSessionToMainMenu(InfoStyle.Render("Cancelled room join and returned to Main Menu."))
 			return m, nil
 
 		case tea.KeyEnter:
@@ -568,7 +556,7 @@ func (m *uiModel) handleRoomSlashCommand(content string, tiCmd tea.Cmd) (bool, t
 	}
 
 	if content == "/who" {
-		m.appendSystem(m.formatWhoReport())
+		m.appendSystemBlock(m.formatWhoReport())
 		m.refreshChatViewport()
 		return true, tiCmd
 	}

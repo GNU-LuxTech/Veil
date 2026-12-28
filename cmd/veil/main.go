@@ -91,6 +91,7 @@ func main() {
 		fmt.Println("  /send <path>           Transfer a file to the active peer")
 		fmt.Println("  /accept                Accept an incoming file transfer")
 		fmt.Println("  /reject                Reject an incoming file transfer")
+		fmt.Println("  /exit                  Close chat or room and return to Main Menu")
 		fmt.Println("  /panic                 Silent emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)")
 		fmt.Println("  /nuke                  Immediate vault self-destruct: wipe RAM/clipboard, shred ~/.veil/, play skull & close terminal")
 		fmt.Println()

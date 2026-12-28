@@ -42,6 +42,73 @@ func (m *uiModel) restoreVaultIdentity() {
 	}
 }
 
+// leaveSessionToMainMenu cleanly tears down any active 1:1 session, group room hub/client,
+// pending file transfer, onion service, and Tor daemon, scrubs ephemeral chat state from RAM,
+// restores the unlocked vault identity, and transitions back to StateMainMenu.
+func (m *uiModel) leaveSessionToMainMenu(statusMsg string) {
+	m.cleanupRoomSession(false)
+
+	if m.activeTransfer != nil && m.activeTransfer.OutputFile != nil {
+		_ = m.activeTransfer.OutputFile.Close()
+		m.activeTransfer.OutputFile = nil
+	}
+	m.activeTransfer = nil
+	m.pendingOffer = nil
+	m.sendingFilePath = ""
+
+	if m.sess != nil {
+		_ = m.sess.Close()
+		m.sess = nil
+	} else if m.conn != nil {
+		_ = m.conn.Close()
+	}
+	m.conn = nil
+
+	if m.onion != nil {
+		_ = m.onion.Close()
+		m.onion = nil
+	}
+	m.gate = nil
+
+	if m.t != nil {
+		_ = m.t.Close()
+		m.t = nil
+	}
+
+	for i := range m.messages {
+		m.messages[i] = ""
+	}
+	m.messages = nil
+	m.viewport.SetContent("")
+	m.textarea.Reset()
+	m.textarea.Blur()
+
+	m.isServer = false
+	m.peerAddress = ""
+	m.peerNick = ""
+	m.peerPubB64 = ""
+	m.peerVerified = false
+	m.keyMismatchDetected = false
+	m.sasCode = ""
+	m.hexFingerprint = ""
+	m.showSASModal = false
+	m.sasPromptSaveContact = false
+	m.sasNickInput.SetValue("")
+	m.copyStatusMsg = ""
+	m.loadingMsg = ""
+	m.fatalError = ""
+	m.chatSub = chatStream{}
+	m.progressSub = nil
+
+	m.restoreVaultIdentity()
+	m.menuStatusMsg = statusMsg
+	m.state = StateMainMenu
+	m.chatFocus = FocusInput
+	m.chatAutoTail = true
+	m.recalcLayout()
+	diag.Info("session closed — returned to Main Menu")
+}
+
 func (m *uiModel) openSessionOptions(isServer, isRoom bool) {
 	m.isServer = isServer
 	m.roomMode = isRoom
@@ -171,6 +238,56 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case diag.UpdateMsg:
 		m.syncVerboseViewport()
 		return m, nil
+
+	// Cleanly discard late async startup callbacks if the user already cancelled back to Main Menu.
+	case torStartedMsg:
+		if m.state != StateLoading {
+			if msg.tor != nil {
+				go msg.tor.Close()
+			}
+			return m, nil
+		}
+	case onionCreatedMsg:
+		if m.state != StateLoading {
+			if msg.onion != nil {
+				go msg.onion.Close()
+			}
+			return m, nil
+		}
+	case incomingConnectionMsg:
+		if m.state != StateLoading {
+			if msg.sess != nil {
+				_ = msg.sess.Close()
+			} else if msg.conn != nil {
+				_ = msg.conn.Close()
+			}
+			return m, nil
+		}
+	case connectedMsg:
+		if m.state != StateLoading {
+			if msg.sess != nil {
+				_ = msg.sess.Close()
+			} else if msg.conn != nil {
+				_ = msg.conn.Close()
+			}
+			return m, nil
+		}
+	case roomDialedMsg:
+		if m.state != StateLoading {
+			if msg.sess != nil {
+				_ = msg.sess.Close()
+			} else if msg.conn != nil {
+				_ = msg.conn.Close()
+			}
+			return m, nil
+		}
+	case roomJoinedMsg:
+		if m.state != StateLoading {
+			if msg.client != nil {
+				msg.client.Close()
+			}
+			return m, nil
+		}
 
 	case splashPulseTickMsg:
 		if m.state == StateSplash {
@@ -790,6 +907,10 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.showVerboseDrawer && m.handleVerboseScroll(msg) {
 				return m, cmd
 			}
+			if msg.Type == tea.KeyEsc {
+				m.leaveSessionToMainMenu(InfoStyle.Render("Cancelled session and returned to Main Menu."))
+				return m, nil
+			}
 			if m.isServer && m.onion != nil && strings.ToLower(msg.String()) == "c" {
 				if err := copyClipboardFunc(m.onion.ID + ".onion"); err != nil {
 					m.copyStatusMsg = ErrorStyle.Render("Clipboard copy failed: " + err.Error())
@@ -998,34 +1119,11 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			switch msg.String() {
 			case "n", "N", "esc":
-				m.cleanupRoomSession(false)
-				if m.sess != nil {
-					if m.isServer {
-						_ = protocol.SendSessionDecision(m.sess, false, "key mismatch rejected by peer")
-					}
-					m.sess.StopCoverTraffic()
-					m.sess = nil
+				if m.sess != nil && m.isServer {
+					_ = protocol.SendSessionDecision(m.sess, false, "key mismatch rejected by peer")
 				}
-				if m.conn != nil {
-					m.conn.Close()
-					m.conn = nil
-				}
-				if m.onion != nil {
-					_ = m.onion.Close()
-					m.onion = nil
-				}
-				m.gate = nil
-				if m.t != nil {
-					_ = m.t.Close()
-					m.t = nil
-				}
-				m.roomMode = false
-				m.roomIsHost = false
-				m.restoreVaultIdentity()
-				m.state = StateMainMenu
-				m.chatFocus = FocusInput
-				m.recalcLayout()
 				diag.Warn("aborted session after key mismatch warning")
+				m.leaveSessionToMainMenu(ErrorStyle.Render("⚠ Session aborted after key mismatch warning."))
 				return m, nil
 			case "y", "Y", "enter":
 				if m.roomMode && !m.roomIsHost {
@@ -1182,22 +1280,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			if msg.Type == tea.KeyEsc {
-				m.cleanupRoomSession(false)
-				if m.onion != nil {
-					_ = m.onion.Close()
-					m.onion = nil
-				}
-				m.gate = nil
-				if m.t != nil {
-					m.t.Close()
-					m.t = nil
-				}
-				m.roomMode = false
-				m.roomIsHost = false
-				m.restoreVaultIdentity()
-				m.state = StateMainMenu
-				m.chatFocus = FocusInput
-				m.recalcLayout()
+				m.leaveSessionToMainMenu("")
 				return m, nil
 			}
 		}

@@ -4,11 +4,16 @@
 package tui
 
 import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
 	"fmt"
+	"net"
 	"strings"
 	"testing"
 
 	"github.com/GNU-LuxTech/Veil/internal/diag"
+	"github.com/GNU-LuxTech/Veil/internal/room"
 	"github.com/GNU-LuxTech/Veil/internal/vault"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -364,5 +369,127 @@ func TestMainMenuEmojisFallbackIconsAndGroupDivider(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestChatMultiLineCommandBlockSpacing(t *testing.T) {
+	m := initialModel(map[string]vault.Contact{}, false)
+	m.peerAddress = "aliceonionaddr"
+	m.enterChatReset()
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 110, Height: 30})
+	m = updated.(uiModel)
+
+	runCmd := func(cmd string) {
+		m.textarea.SetValue(cmd)
+		u, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		m = u.(uiModel)
+	}
+
+	// Simulate an initial single-line system banner followed by consecutive multi-line commands.
+	m.appendSystem("Connected to aliceonionaddr.onion")
+	runCmd("/help")
+	runCmd("/license")
+	runCmd("/support")
+	runCmd("/feedback")
+
+	// Verify there are clean single blank separators between blocks, never consecutive empty entries.
+	if len(m.messages) < 8 {
+		t.Fatalf("expected separated command blocks in m.messages, got %d entries", len(m.messages))
+	}
+	emptyCount := 0
+	for i, entry := range m.messages {
+		if entry == "" {
+			emptyCount++
+			if i > 0 && m.messages[i-1] == "" {
+				t.Fatalf("found consecutive double blank line at index %d in m.messages", i)
+			}
+		}
+	}
+	if emptyCount != 5 { // before /help, between /help-/license, /license-/support, /support-/feedback, and after /feedback
+		t.Fatalf("expected 5 single blank separators around 4 command blocks, got %d", emptyCount)
+	}
+
+	// Verify normal consecutive chat messages stay compact (no blank lines inserted between them).
+	beforeLen := len(m.messages)
+	m.messages = append(m.messages, myMsgStyle.Render("YOU: ")+"hello")
+	m.messages = append(m.messages, peerMsgStyle.Render("PEER: ")+"hey there")
+	if len(m.messages) != beforeLen+2 || m.messages[beforeLen] == "" || m.messages[beforeLen+1] == "" {
+		t.Fatalf("expected regular chat lines to remain compact without extra blank entries")
+	}
+}
+
+func TestLeaveSessionToMainMenuFromChatRoomAndLoading(t *testing.T) {
+	_, vaultPriv, _ := ed25519.GenerateKey(rand.Reader)
+	_, burnerPriv, _ := ed25519.GenerateKey(rand.Reader)
+	vaultPrivCopy := append(ed25519.PrivateKey(nil), vaultPriv...)
+
+	// 1. /exit from 1:1 StateChat returns to Main Menu, scrubs chat & restores vault identity.
+	m := initialModel(map[string]vault.Contact{}, false)
+	m.rootKey = bytes.Repeat([]byte{0x11}, vault.KeySize)
+	m.vaultIdentity = vaultPriv
+	m.myIdentity = burnerPriv
+	m.sessionBurner = true
+	m.peerAddress = "aliceonionaddr"
+	m.peerNick = "Alice"
+	m.enterChatReset()
+	m.messages = append(m.messages, "sensitive secret line")
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
+	m = updated.(uiModel)
+
+	m.textarea.SetValue("/exit")
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(uiModel)
+	if m.state != StateMainMenu {
+		t.Fatalf("expected /exit from 1:1 chat to return to StateMainMenu, got %v", m.state)
+	}
+	if len(m.messages) != 0 || m.peerAddress != "" || m.peerNick != "" || m.sessionBurner || !bytes.Equal(m.myIdentity, vaultPrivCopy) {
+		t.Fatalf("expected /exit to scrub chat/peer state and restore vault identity")
+	}
+	if !strings.Contains(m.menuStatusMsg, "Disconnected from session") {
+		t.Fatalf("expected disconnect menuStatusMsg, got %q", m.menuStatusMsg)
+	}
+
+	// 2. /exit from a Hosted Group Room closes the Hub cleanly and returns to Main Menu.
+	hub, err := room.NewHub(room.HubConfig{HostIdentity: vaultPriv, MaxPeers: 4})
+	if err != nil {
+		t.Fatalf("NewHub failed: %v", err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen failed: %v", err)
+	}
+	defer ln.Close()
+	go hub.Serve(ln)
+
+	m.roomMode = true
+	m.roomIsHost = true
+	m.roomHub = hub
+	m.roomRoster = hub.Roster()
+	m.enterChatReset()
+	m.textarea.SetValue("/exit")
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(uiModel)
+	if m.state != StateMainMenu || m.roomMode || m.roomHub != nil || len(m.roomRoster) != 0 {
+		t.Fatalf("expected /exit from hosted room to close hub and return to StateMainMenu, got state=%v room=%v hubNil=%v",
+			m.state, m.roomMode, m.roomHub == nil)
+	}
+	if !strings.Contains(m.menuStatusMsg, "Closed group room") {
+		t.Fatalf("expected host room closed menuStatusMsg, got %q", m.menuStatusMsg)
+	}
+
+	// 3. Esc from StateLoading cancels cleanly back to Main Menu and discards late startup messages.
+	m.isServer = true
+	m.state = StateLoading
+	m.loadingMsg = "Starting Tor daemon (may take 30-60s)..."
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = updated.(uiModel)
+	if m.state != StateMainMenu || m.isServer {
+		t.Fatalf("expected Esc on StateLoading to return to StateMainMenu, got state=%v isServer=%v", m.state, m.isServer)
+	}
+	// Late onionCreatedMsg after cancelling must be ignored without hijacking Main Menu.
+	updated, _ = m.Update(onionCreatedMsg{onion: nil})
+	m = updated.(uiModel)
+	if m.state != StateMainMenu {
+		t.Fatalf("expected late onionCreatedMsg after Esc cancel to be ignored, got state=%v", m.state)
 	}
 }

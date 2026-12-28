@@ -42,8 +42,21 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 3 days · 22 entries
-> > [!abstract]- `2026-12-28` · **8 entries**
+> [!example]- **Week 4** · 3 days · 23 entries
+> > [!abstract]- `2026-12-28` · **9 entries**
+> > > [!note]- `20:54` — Added Chat Command Block Spacing & Clean `/exit` + `Esc` Return to Main Menu
+> > > - **Category:** Polish / UX / TUI
+> > > - **Summary:** Fixed cramped back-to-back multi-line slash command output in the Chat Box (`/help`, `/license`, `/support`, `/feedback`, `/who`, `/circuit`) by adding `appendSystemBlock()` with crisp first-line headers and single blank-line padding above/below (never double-blanking consecutive blocks while keeping normal chat messages compact). Also added clean session teardown back to `StateMainMenu` via `/exit` from 1:1 chats and group rooms plus `Esc` cancel from `StateLoading` (safely closing/discarding any late async startup handles and restoring the unlocked vault identity).
+> > > - **Affected Files:**
+> > >   - `internal/tui/view.go`, `chat.go`, `room.go`, `layout.go`, `update.go`, `cmd/veil/main.go` — Added `appendSystemBlock()`, `leaveSessionToMainMenu()`, `/exit`, `StateLoading` `Esc` cancel + stale startup message disposal, adaptive Chat Box `[/exit]` header hint, and updated `/help` / `--help`.
+> > >   - `internal/tui/tui_layout_test.go` — Added `TestChatMultiLineCommandBlockSpacing` and `TestLeaveSessionToMainMenuFromChatRoomAndLoading`.
+> > >   - `README.md`, `Master Hubs & Overview/README.md`, `Core Technical Specifications/TUI Architecture & Engineering Decisions.md` — Documented `/exit` and `StateLoading` `Esc` return flow.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test ./...` — Passed across all 10 internal packages including `TestChatMultiLineCommandBlockSpacing` and `TestLeaveSessionToMainMenuFromChatRoomAndLoading`.
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux `amd64` cross-compile — Both passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Returning to Main Menu cleanly closes active sessions/rooms/Tor, scrubs ephemeral chat messages from RAM, and zeros any per-session throwaway burner key before restoring vault identity; cryptography and experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Live-test `/help` + `/license` + `/support` spacing and `/exit` / `Esc` Main Menu navigation in `.\veil.exe`, then commit locally or push on Mattia's approval.
 > > > [!note]- `20:28` — Added Width-Safe Main Menu Emojis (with Legacy Console Fallback) & Subtle Group Divider
 > > > - **Category:** Polish / TUI
 > > > - **Summary:** Upgraded `StateMainMenu` rendering with single-codepoint width-safe full-color emojis (`💬`, `👥`, `🔗`, `🔑`, `📜`, `💡`, `💜`) on modern terminals (Windows Terminal, VS Code, WezTerm, Alacritty, ConEmu, mintty/xterm, macOS/Linux) with automatic fallback to universal 1-cell tinted glyphs (`●`, `◆`, `→`, `■`, `§`, `▲`, `♥`) on legacy Windows `conhost.exe`, `TERM=dumb|linux`, or `VEIL_NO_EMOJI=1`, plus a subtle horizontal divider separating Session actions from Vault & Info while keeping `m.list` selection indices unchanged.

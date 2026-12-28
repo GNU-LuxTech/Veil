@@ -214,11 +214,11 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.appendSystem(InfoStyle.Render("No Tor circuit details available."))
 		} else {
 			var b strings.Builder
-			b.WriteString("Tor Circuit Snapshot:")
+			b.WriteString(verboseInfoStyle.Render("Tor Circuit Snapshot:"))
 			for _, l := range msg.lines {
-				b.WriteString("\n  " + l)
+				b.WriteString("\n  " + verboseCircuitStyle.Render(l))
 			}
-			m.appendSystem(verboseCircuitStyle.Render(b.String()))
+			m.appendSystemBlock(b.String())
 		}
 		m.refreshChatViewport()
 		return m, tiCmd
@@ -390,6 +390,19 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 		return true, cmd
 	}
 
+	if content == "/exit" {
+		status := cmdStyle.Render("✓ Disconnected from session and returned to Main Menu.")
+		if m.roomMode {
+			if m.roomIsHost {
+				status = cmdStyle.Render("✓ Closed group room and returned to Main Menu.")
+			} else {
+				status = cmdStyle.Render("✓ Left group room and returned to Main Menu.")
+			}
+		}
+		m.leaveSessionToMainMenu(status)
+		return true, nil
+	}
+
 	if content == "/help" {
 		helpText := "Available Chat Commands:\n" +
 			"  /help              Show this help message\n" +
@@ -408,6 +421,7 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 			"  /remove <name>     Remove a contact by nickname\n" +
 			"  /send <path>       Transfer a file to active peer (1:1 mode)\n" +
 			"  /accept, /reject   Accept or reject an incoming file offer (1:1 mode)\n" +
+			"  /exit              Close chat/room and return to Main Menu\n" +
 			"  /panic             Silent emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)\n" +
 			"  /nuke              Immediate vault self-destruct: wipe RAM/clipboard, shred ~/.veil/, play skull & close terminal"
 		if m.roomMode {
@@ -418,7 +432,7 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 				"  /kick <peer>       Kick an active room member (host only)\n" +
 				"  /lock, /unlock     Lock or unlock the room against new joiners (host only)"
 		}
-		m.appendSystem(helpText)
+		m.appendSystemBlock(helpText)
 		m.refreshChatViewport()
 		return true, tiCmd
 	}
@@ -446,19 +460,19 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 	}
 
 	if content == "/license" {
-		m.appendSystem(LicenseChatNotice())
+		m.appendSystemBlock(LicenseChatNotice())
 		m.refreshChatViewport()
 		return true, tiCmd
 	}
 
 	if content == "/feedback" {
-		m.appendSystem(FeedbackChatNotice())
+		m.appendSystemBlock(FeedbackChatNotice())
 		m.refreshChatViewport()
 		return true, tiCmd
 	}
 
 	if content == "/support" {
-		m.appendSystem(SupportChatNotice())
+		m.appendSystemBlock(SupportChatNotice())
 		m.refreshChatViewport()
 		return true, tiCmd
 	}

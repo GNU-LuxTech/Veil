@@ -571,7 +571,12 @@ func (m uiModel) renderChatBox() string {
 		if m.chatFocus == FocusChat {
 			right = InfoStyle.Render("[↑↓/PgUp/PgDn] [Tab] [Esc] input")
 		} else {
-			right = InfoStyle.Render("[/who] [/help] [F12] panic")
+			fullRight := InfoStyle.Render("[/who] [/exit] [/help] [F12] panic")
+			if lipgloss.Width(left)+lipgloss.Width(fullRight)+2 <= innerW {
+				right = fullRight
+			} else {
+				right = InfoStyle.Render("[/who] [/help] [F12] panic")
+			}
 		}
 	} else {
 		onionDisplay := shortOnion(m.peerAddress)
@@ -587,7 +592,12 @@ func (m uiModel) renderChatBox() string {
 		if m.chatFocus == FocusChat {
 			right = InfoStyle.Render("[↑↓/PgUp/PgDn] [Tab] [Esc] input")
 		} else {
-			right = InfoStyle.Render("[/help]  [F12] panic")
+			fullRight := InfoStyle.Render("[/exit]  [/help]  [F12] panic")
+			if lipgloss.Width(left)+lipgloss.Width(fullRight)+2 <= innerW {
+				right = fullRight
+			} else {
+				right = InfoStyle.Render("[/help]  [F12] panic")
+			}
 		}
 	}
 

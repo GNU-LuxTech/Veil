@@ -112,9 +112,35 @@ func (m *uiModel) peerDisplayName() string {
 	return "PEER"
 }
 
-// appendSystem appends a styled system message to the chat log.
+// appendSystem appends a single-line styled system message to the chat log.
 func (m *uiModel) appendSystem(msg string) {
 	m.messages = append(m.messages, InfoStyle.Render(msg))
+}
+
+// appendSystemBlock appends a multi-line command/info output block (/help, /license,
+// /support, /feedback, /who, /circuit) with clean 1-line breathing room above and below
+// (never double-blanking consecutive blocks) and a crisp header line so back-to-back
+// command outputs stay visually separated and easy to scan.
+func (m *uiModel) appendSystemBlock(msg string) {
+	msg = strings.TrimRight(msg, "\n")
+	if msg == "" {
+		return
+	}
+	if len(m.messages) > 0 && m.messages[len(m.messages)-1] != "" {
+		m.messages = append(m.messages, "")
+	}
+	var rendered string
+	if strings.Contains(msg, "\x1b[") {
+		// Pre-styled block (e.g. /who or /circuit): keep its inner ANSI styling intact.
+		rendered = msg
+	} else if idx := strings.IndexByte(msg, '\n'); idx >= 0 {
+		header := verboseInfoStyle.Render(msg[:idx])
+		body := InfoStyle.Render(msg[idx+1:])
+		rendered = header + "\n" + body
+	} else {
+		rendered = InfoStyle.Render(msg)
+	}
+	m.messages = append(m.messages, rendered, "")
 }
 
 const splashLogoASCII = ` ██╗   ██╗███████╗██╗██╗     
@@ -520,7 +546,7 @@ func (m uiModel) View() string {
 		if diag.IsEnabled() && !m.showVerboseDrawer {
 			view += "\n" + InfoStyle.Render("[Ctrl+L] Show diagnostics drawer") + "\n"
 		}
-		return m.renderSessionBox(modeTitle, "[F12] panic", view, chatBoxStyle)
+		return m.renderSessionBox(modeTitle, "[Esc] menu  [F12] panic", view, chatBoxStyle)
 
 	case StatePrompt:
 		peerLabel := m.peerAddress + ".onion"
