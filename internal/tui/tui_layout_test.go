@@ -681,3 +681,203 @@ func TestRoundedChatMessageBoxes2A(t *testing.T) {
 		t.Fatalf("StateChat after live resize to 80x24 rendered %d rows, want exact 24", rows)
 	}
 }
+
+func TestF10PrivacyCurtainHidesSessionSwallowsKeysAndResumes(t *testing.T) {
+	// 1. Global --burner-mode (no vault.key): instant F10 hide & F10 resume.
+	bm := initialModel(map[string]vault.Contact{}, true)
+	bm.peerAddress = "secretpeeronion12345"
+	bm.peerNick = "Alice"
+	bm.showVerboseDrawer = true
+	bm.enterChatReset()
+	bm.appendChatMessage("Alice", "top secret coordinates", false, false, bm.peerAddress)
+	updated, _ := bm.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
+	bm = updated.(uiModel)
+
+	updated, _ = bm.Update(tea.KeyMsg{Type: tea.KeyF10})
+	bm = updated.(uiModel)
+	if !bm.privacyCurtain {
+		t.Fatalf("expected F10 to activate privacyCurtain in burner mode")
+	}
+	curtainView := bm.View()
+	if rows := strings.Count(curtainView, "\n") + 1; rows != 28 {
+		t.Fatalf("Burner Privacy Curtain rendered %d rows, want exact 28", rows)
+	}
+	if !strings.Contains(curtainView, "Privacy Curtain") || !strings.Contains(curtainView, "[F10] resume") {
+		t.Fatalf("Burner Privacy Curtain missing expected labels:\n%s", curtainView)
+	}
+	for _, secret := range []string{"secretpeeronion", "Alice", "top secret coordinates", "DIAGNOSTICS"} {
+		if strings.Contains(curtainView, secret) {
+			t.Fatalf("Burner Privacy Curtain leaked %q while hidden:\n%s", secret, curtainView)
+		}
+	}
+
+	// Stray typing while hidden must be swallowed without entering m.textarea.
+	updated, _ = bm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("oops")})
+	bm = updated.(uiModel)
+	if bm.textarea.Value() != "" {
+		t.Fatalf("expected stray keystrokes swallowed under Privacy Curtain, got textarea=%q", bm.textarea.Value())
+	}
+
+	// Incoming chat message received while hidden stays buffered silently in RAM.
+	updated, _ = bm.Update(chatMsg{content: "arrived while hidden"})
+	bm = updated.(uiModel)
+	if strings.Contains(bm.View(), "arrived while hidden") {
+		t.Fatalf("Privacy Curtain leaked message received while hidden")
+	}
+
+	// Second F10 resumes burner session and shows both original and newly arrived messages.
+	updated, _ = bm.Update(tea.KeyMsg{Type: tea.KeyF10})
+	bm = updated.(uiModel)
+	if bm.privacyCurtain || !bm.textarea.Focused() {
+		t.Fatalf("expected second F10 to resume burner chat with focused textarea")
+	}
+	resumedView := bm.View()
+	if !strings.Contains(resumedView, "top secret coordinates") || !strings.Contains(resumedView, "arrived while hidden") {
+		t.Fatalf("resumed burner view missing buffered messages:\n%s", resumedView)
+	}
+
+	// 2. Vault-backed session: F10 locks with real Argon2id master passphrase verification.
+	withTempVeilDir(t)
+	rootKey, err := vault.Create([]byte("super-secret-vault-pass"))
+	if err != nil {
+		t.Fatalf("vault.Create failed: %v", err)
+	}
+
+	vm := initialModel(map[string]vault.Contact{}, false)
+	vm.rootKey = rootKey
+	vm.peerAddress = "vaultpeeronion99999"
+	vm.peerNick = "Bob"
+	vm.enterChatReset()
+	vm.appendChatMessage("Bob", "classified vault chat", false, false, vm.peerAddress)
+	updated, _ = vm.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
+	vm = updated.(uiModel)
+
+	updated, _ = vm.Update(tea.KeyMsg{Type: tea.KeyF10})
+	vm = updated.(uiModel)
+	if !vm.privacyCurtain || !vm.curtainPassInput.Focused() {
+		t.Fatalf("expected F10 to lock vault session and focus curtainPassInput")
+	}
+	lockedView := vm.View()
+	if rows := strings.Count(lockedView, "\n") + 1; rows != 28 {
+		t.Fatalf("Locked Privacy Curtain rendered %d rows, want exact 28", rows)
+	}
+	if !strings.Contains(lockedView, "LOCKED") || !strings.Contains(lockedView, "Enter master passphrase") {
+		t.Fatalf("Locked Privacy Curtain missing LOCKED badge or prompt:\n%s", lockedView)
+	}
+	if !strings.Contains(lockedView, "Tor remains connected; incoming messages stay buffered in RAM.") {
+		t.Fatalf("Locked Privacy Curtain wrapped RAM status line across multiple lines:\n%s", lockedView)
+	}
+	if strings.Contains(lockedView, "classified vault chat") || strings.Contains(lockedView, "vaultpeeronion") {
+		t.Fatalf("Locked Privacy Curtain leaked session info:\n%s", lockedView)
+	}
+
+	// Pressing F10 again must NOT bypass passphrase lock.
+	updated, _ = vm.Update(tea.KeyMsg{Type: tea.KeyF10})
+	vm = updated.(uiModel)
+	if !vm.privacyCurtain {
+		t.Fatalf("second F10 bypassed passphrase lock!")
+	}
+
+	// Empty Enter must NOT burn a failed attempt.
+	updated, _ = vm.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	vm = updated.(uiModel)
+	if !vm.privacyCurtain || vm.curtainFailedAttempts != 0 {
+		t.Fatalf("empty Enter should not increment failed attempts, got %d", vm.curtainFailedAttempts)
+	}
+
+	// 1st wrong passphrase shows 2 attempts remaining (single-line) and never leaks into m.textarea.
+	vm.curtainPassInput.SetValue("wrong-pass-1")
+	updated, _ = vm.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	vm = updated.(uiModel)
+	if !vm.privacyCurtain || vm.curtainFailedAttempts != 1 || !strings.Contains(vm.View(), "Incorrect passphrase — 2 attempts remaining before /panic wipe.") || vm.textarea.Value() != "" {
+		t.Fatalf("1st wrong attempt mismatch: curtain=%v fails=%d err=%q textarea=%q",
+			vm.privacyCurtain, vm.curtainFailedAttempts, vm.curtainErr, vm.textarea.Value())
+	}
+
+	// 2nd wrong passphrase shows FINAL attempt warning (single-line).
+	vm.curtainPassInput.SetValue("wrong-pass-2")
+	updated, _ = vm.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	vm = updated.(uiModel)
+	if !vm.privacyCurtain || vm.curtainFailedAttempts != 2 || !strings.Contains(vm.View(), "Incorrect passphrase — FINAL attempt before /panic wipe!") {
+		t.Fatalf("2nd wrong attempt mismatch: curtain=%v fails=%d err=%q",
+			vm.privacyCurtain, vm.curtainFailedAttempts, vm.curtainErr)
+	}
+
+	// Background message arrives silently while locked.
+	updated, _ = vm.Update(chatMsg{content: "msg during lock"})
+	vm = updated.(uiModel)
+	if strings.Contains(vm.View(), "msg during lock") {
+		t.Fatalf("Locked Privacy Curtain leaked newly arrived message")
+	}
+
+	// Correct master passphrase unlocks cleanly, resets attempt counter, and shows buffered messages.
+	vm.curtainPassInput.SetValue("super-secret-vault-pass")
+	updated, _ = vm.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	vm = updated.(uiModel)
+	if vm.privacyCurtain || vm.curtainErr != "" || vm.curtainFailedAttempts != 0 || vm.curtainPassInput.Value() != "" || !vm.textarea.Focused() {
+		t.Fatalf("correct passphrase failed to unlock cleanly: curtain=%v fails=%d err=%q val=%q focused=%v",
+			vm.privacyCurtain, vm.curtainFailedAttempts, vm.curtainErr, vm.curtainPassInput.Value(), vm.textarea.Focused())
+	}
+	unlockedView := vm.View()
+	if !strings.Contains(unlockedView, "classified vault chat") || !strings.Contains(unlockedView, "msg during lock") {
+		t.Fatalf("unlocked view missing buffered chat messages:\n%s", unlockedView)
+	}
+
+	// 3. Three consecutive wrong passphrases trigger silent executePanic() and wipe session RAM.
+	var panicBuf bytes.Buffer
+	panicCalled := false
+	prevExit, prevOut, prevClip := panicExitFunc, panicOut, panicClearClipboardFunc
+	panicExitFunc = func(int) { panicCalled = true }
+	panicOut = &panicBuf
+	panicClearClipboardFunc = func() error { return nil }
+	t.Cleanup(func() {
+		panicExitFunc, panicOut, panicClearClipboardFunc = prevExit, prevOut, prevClip
+	})
+
+	updated, _ = vm.Update(tea.KeyMsg{Type: tea.KeyF10})
+	vm = updated.(uiModel)
+	for i := 1; i <= 3; i++ {
+		vm.curtainPassInput.SetValue(fmt.Sprintf("intruder-%d", i))
+		updated, _ = vm.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		vm = updated.(uiModel)
+	}
+	if !panicCalled || vm.privacyCurtain || vm.rootKey != nil || len(vm.messages) != 0 {
+		t.Fatalf("3rd failed unlock attempt did not execute silent /panic wipe: panicCalled=%v curtain=%v rootKeyNil=%v msgs=%d",
+			panicCalled, vm.privacyCurtain, vm.rootKey == nil, len(vm.messages))
+	}
+}
+
+func TestPassiveCaptureSoftwareNoticeRenderedInNoticeBox(t *testing.T) {
+	m := initialModel(map[string]vault.Contact{}, false)
+	m.peerAddress = "aliceonionaddr"
+	m.enterChatReset()
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 110, Height: 28})
+	m = updated.(uiModel)
+
+	// Clean scan produces zero UI noise.
+	updated, _ = m.Update(captureCheckMsg{detected: nil})
+	m = updated.(uiModel)
+	if len(m.messages) != 0 {
+		t.Fatalf("expected zero messages on clean capture scan, got %d", len(m.messages))
+	}
+
+	// Detected tools render cleanly inside an amber Notice box as a bulleted dot list.
+	updated, _ = m.Update(captureCheckMsg{detected: []string{"Discord", "NVIDIA Overlay", "Xbox Game Bar"}})
+	m = updated.(uiModel)
+	view := m.View()
+	for _, want := range []string{
+		"╭─ Notice",
+		"⚠  Screen-capture / remote software detected:",
+		"• Discord",
+		"• NVIDIA Overlay",
+		"• Xbox Game Bar",
+		"It is suggested to close these apps before continuing.",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("capture notice view missing %q:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "anti-spyware") {
+		t.Fatalf("capture notice should not include removed anti-spyware parenthetical:\n%s", view)
+	}
+}

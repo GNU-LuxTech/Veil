@@ -42,8 +42,21 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 3 days · 25 entries
-> > [!abstract]- `2026-12-28` · **11 entries**
+> [!example]- **Week 4** · 3 days · 26 entries
+> > [!abstract]- `2026-12-28` · **12 entries**
+> > > [!note]- `22:28` — Added Passphrase-Locked `F10` Privacy Curtain & Passive Capture-Software Notice (`internal/screen`)
+> > > - **Category:** Feature / OPSEC / TUI
+> > > - **Summary:** Added an instant `F10` Privacy Curtain lock (`72`-col card) across active session screens (`StateLoading`, `StatePrompt`, `StateKeyMismatchWarning`, `StateRoomKnock`, `StateChat`) that hides all peer/chat/diagnostic details behind a centered card while keeping Tor connected and incoming messages buffered in RAM: vault-backed sessions require master passphrase verification via Argon2id `vault.Unlock()` + constant-time `rootKey` comparison (zero passphrase cached in RAM; `F10` cannot bypass; `3` failed non-empty attempts trigger silent `executePanic()` RAM/Tor/clipboard/scrollback wipe while preserving encrypted `~/.veil/`), while global `--burner-mode` falls back cleanly to instant `F10` hide/resume, with `F12` panic & `Ctrl+C` always live. Also added the new `internal/screen/` package using read-only Win32 `CreateToolhelp32Snapshot` (zero admin rights, zero injection, non-Windows stub) to run a one-shot passive check upon entering any 1:1 chat or group room and surface a bulleted amber `Notice` box when known capture, overlay (Discord, Xbox Game Bar, NVIDIA Overlay, AMD ReLive), screen-sharing, or remote-desktop tools are running.
+> > > - **Affected Files:**
+> > >   - `internal/screen/{detector.go,detector_windows.go,detector_other.go,detector_test.go}` *(new package)* — Curated capture/overlay/remote-desktop catalog, deduplicated matcher, Windows `CreateToolhelp32Snapshot` implementation, non-Windows stub, and unit tests.
+> > >   - `internal/tui/{model,commands,message_ui,update,room,chat,view,layout,panic,tui_layout_test}.go`, `cmd/veil/main.go` — Wired passphrase-locked `F10` Privacy Curtain (`curtainPassInput` + `vault.Unlock()` + burner fallback), `checkCaptureSoftwareCmd()` on all 6 session entry points, bulleted amber `Notice` rendering, adaptive `[F10] lock`/`hide` header hints, `/help`/`--help`, and unit tests (`TestF10PrivacyCurtainHidesSessionSwallowsKeysAndResumes`, `TestPassiveCaptureSoftwareNoticeRenderedInNoticeBox`).
+> > >   - `README.md`, `Master Hubs & Overview/{README.md,Project Summary.md}`, `Core Technical Specifications/TUI Architecture & Engineering Decisions.md` — Synced passphrase-locked `F10` Privacy Curtain, passive capture notice, `internal/screen/` layout, and future `cmd/veil-gui/` (`WDA_EXCLUDEFROMCAPTURE`) roadmap note.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test ./...` — Passed across all 11 internal packages including real Argon2id vault lock/unlock tests in `TestF10PrivacyCurtainHidesSessionSwallowsKeysAndResumes`.
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux `amd64` cross-compile — Both passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Strictly read-only OS process enumeration matching only known capture/remote executables (unmatched processes never stored or logged); `F10` lock verifies against `~/.veil/vault.key` without caching plaintext passphrases in RAM and wipes temporary buffers via `crypto.WipeBytes`. Experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Live-test `F10` passphrase lock and bulleted capture notice in `.\veil.exe`, then commit locally or push on Mattia's approval.
 > > > [!note]- `21:42` — Upgraded `/send` Progress UI to Framed Purple Gradient Card (1B) & Chat/System Messages to Live-Resize Rounded Boxes (2A)
 > > > - **Category:** Polish / UX / TUI
 > > > - **Summary:** Built Option 1B (framed Veil Purple mini transfer card with embedded `↑`/`↓` filename header, TrueColor `#6124DF`→`#C084FC`→`#E879F9` heavy `━`/`─` gradient bar on visible `#5A5078` track, `%`, ETA, throughput, and `32 KiB AEAD` badge that collapses into a boxed completion notice) and Option 2A (compact auto-fit left-aligned rounded boxes rendered dynamically via `msgMeta` in `refreshChatViewport()` so every box re-wraps cleanly on live terminal resize): human messages (`YOU` teal/mint, deterministic 6-color room peer tints, red mismatch alert, local RAM-only `HH:MM` timestamp), semantic single-line system boxes (`System` / `Notice` / `Alert`), and titled multi-line command boxes (`/help`, `/license`, `/support`, `/feedback`, `/who`, `/circuit`).

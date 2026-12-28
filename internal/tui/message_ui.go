@@ -107,6 +107,13 @@ func systemMetaFor(msg string, kind chatBoxKind) chatBoxMeta {
 	lower := strings.ToLower(plain)
 
 	switch {
+	case strings.Contains(plain, "Screen-capture / remote software detected") ||
+		strings.Contains(plain, "Incoming file offer") ||
+		strings.Contains(plain, "🔒") ||
+		strings.Contains(lower, "join request") ||
+		strings.Contains(lower, "was kicked"):
+		return chatBoxMeta{kind: kind, sender: "Notice", titleColor: "220", borderColor: "#9E7B2F"}
+
 	case strings.Contains(plain, "⚠") ||
 		strings.Contains(lower, "error") ||
 		strings.Contains(lower, "failed") ||
@@ -115,12 +122,6 @@ func systemMetaFor(msg string, kind chatBoxKind) chatBoxMeta {
 		strings.Contains(lower, "closed the room") ||
 		strings.Contains(lower, "disconnected"):
 		return chatBoxMeta{kind: kind, sender: "Alert", titleColor: "196", borderColor: "#B83B4D"}
-
-	case strings.Contains(plain, "Incoming file offer") ||
-		strings.Contains(plain, "🔒") ||
-		strings.Contains(lower, "join request") ||
-		strings.Contains(lower, "was kicked"):
-		return chatBoxMeta{kind: kind, sender: "Notice", titleColor: "220", borderColor: "#9E7B2F"}
 
 	case strings.Contains(plain, "✓") ||
 		strings.Contains(plain, "🔓") ||

@@ -209,6 +209,20 @@ func (m uiModel) updateChat(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tiCmd
 
+	case captureCheckMsg:
+		if len(msg.detected) > 0 {
+			var b strings.Builder
+			b.WriteString(PromptStyle.Render("⚠  Screen-capture / remote software detected:"))
+			for _, app := range msg.detected {
+				b.WriteString("\n" + PromptStyle.Render("  • ") + verboseInfoStyle.Render(app))
+			}
+			b.WriteString("\n\n" + InfoStyle.Render("It is suggested to close these apps before continuing."))
+			m.appendSystem(b.String())
+			diag.Warn("screen-capture / remote software detected: %s", strings.Join(msg.detected, ", "))
+			m.refreshChatViewport()
+		}
+		return m, tiCmd
+
 	case circuitSnapshotMsg:
 		if len(msg.lines) == 0 {
 			m.appendSystem(InfoStyle.Render("No Tor circuit details available."))
@@ -423,6 +437,7 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 			"  /send <path>       Transfer a file to active peer (1:1 mode)\n" +
 			"  /accept, /reject   Accept or reject an incoming file offer (1:1 mode)\n" +
 			"  /exit              Close chat/room and return to Main Menu\n" +
+			"  [F10]              Lock/hide session behind Privacy Curtain (passphrase unlock; F10 toggle in burner mode)\n" +
 			"  /panic             Silent emergency RAM + clipboard/Win+V wipe, kill Tor, clear scrollback & exit (F12)\n" +
 			"  /nuke              Immediate vault self-destruct: wipe RAM/clipboard, shred ~/.veil/, play skull & close terminal"
 		if m.roomMode {

@@ -466,7 +466,64 @@ func (m uiModel) renderSessionOptionsCard() string {
 	)
 }
 
+// supportsPrivacyCurtain reports whether F10 can hide the active session screen.
+func (m uiModel) supportsPrivacyCurtain() bool {
+	switch m.state {
+	case StateLoading, StatePrompt, StateKeyMismatchWarning, StateRoomKnock, StateChat:
+		return true
+	default:
+		return false
+	}
+}
+
+// curtainRequiresPassphrase reports whether resuming from the F10 Privacy Curtain
+// requires master passphrase verification against ~/.veil/vault.key (true for all
+// vault-backed sessions, false in global --burner-mode where no vault.key exists).
+func (m uiModel) curtainRequiresPassphrase() bool {
+	return len(m.rootKey) > 0
+}
+
+func (m uiModel) renderPrivacyCurtainCard() string {
+	innerW := m.cardInnerWidth(privacyCurtainCardWidth)
+	if m.curtainRequiresPassphrase() {
+		parts := []string{
+			lipgloss.NewStyle().Width(innerW).Render(InfoStyle.Render("Tor remains connected; incoming messages stay buffered in RAM.")),
+			"",
+			lipgloss.NewStyle().Width(innerW).Render("Enter master passphrase to unlock session:"),
+			"",
+			renderNestedInputBox(m.curtainPassInput.View(), innerW, true),
+		}
+		if m.curtainErr != "" {
+			parts = append(parts, "", ErrorStyle.Copy().Width(innerW).Render(m.curtainErr))
+		}
+		return m.renderCenteredCard(
+			privacyCurtainCardWidth,
+			"Privacy Curtain",
+			PromptStyle.Render("LOCKED"),
+			strings.Join(parts, "\n"),
+			"[Enter] unlock  ·  [F12] panic  ·  [Ctrl+C] quit",
+		)
+	}
+
+	lines := []string{
+		lipgloss.NewStyle().Width(innerW).Align(lipgloss.Center).Render(verboseInfoStyle.Render("Session Hidden")),
+		"",
+		lipgloss.NewStyle().Width(innerW).Align(lipgloss.Center).Render(InfoStyle.Render("Tor remains connected in the background.")),
+		lipgloss.NewStyle().Width(innerW).Align(lipgloss.Center).Render(InfoStyle.Render("Incoming messages stay buffered in RAM until you resume.")),
+	}
+	return m.renderCenteredCard(
+		privacyCurtainCardWidth,
+		"Privacy Curtain",
+		splashBurnerBadgeStyle.Render("BURNER · HIDDEN"),
+		strings.Join(lines, "\n"),
+		"[F10] resume  ·  [F12] panic  ·  [Ctrl+C] quit",
+	)
+}
+
 func (m uiModel) View() string {
+	if m.privacyCurtain {
+		return m.renderPrivacyCurtainCard()
+	}
 	switch m.state {
 
 	case StateSplash:
@@ -550,7 +607,11 @@ func (m uiModel) View() string {
 		if diag.IsEnabled() && !m.showVerboseDrawer {
 			view += "\n" + InfoStyle.Render("[Ctrl+L] Show diagnostics drawer") + "\n"
 		}
-		return m.renderSessionBox(modeTitle, "[Esc] menu  [F12] panic", view, chatBoxStyle)
+		f10Hint := "[F10] hide"
+		if m.curtainRequiresPassphrase() {
+			f10Hint = "[F10] lock"
+		}
+		return m.renderSessionBox(modeTitle, "[Esc] menu  "+f10Hint+"  [F12] panic", view, chatBoxStyle)
 
 	case StatePrompt:
 		peerLabel := m.peerAddress + ".onion"

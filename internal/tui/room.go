@@ -106,7 +106,7 @@ func (m *uiModel) startHostedRoom() tea.Cmd {
 	m.refreshChatViewport()
 	diag.Info("ephemeral group room live at %s (max=%d, passcode=%v)", roomAddr, hub.MaxPeers(), hub.HasPasscode())
 
-	cmds := []tea.Cmd{waitForHubEvent(hub), textarea.Blink}
+	cmds := []tea.Cmd{waitForHubEvent(hub), checkCaptureSoftwareCmd(), textarea.Blink}
 	if diag.IsEnabled() && m.t != nil {
 		cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
 	}
@@ -265,7 +265,7 @@ func (m *uiModel) handleRoomJoined(msg roomJoinedMsg) tea.Cmd {
 	}
 
 	m.refreshChatViewport()
-	cmds := []tea.Cmd{waitForClientEvent(m.roomClient), textarea.Blink}
+	cmds := []tea.Cmd{waitForClientEvent(m.roomClient), checkCaptureSoftwareCmd(), textarea.Blink}
 	if diag.IsEnabled() && m.t != nil {
 		cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
 	}

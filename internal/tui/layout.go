@@ -243,6 +243,7 @@ const (
 	passphraseCardWidth     = 66
 	mainMenuCardWidth       = 66
 	joinCardWidth           = 72
+	privacyCurtainCardWidth = 72
 	sessionOptionsCardWidth = 78
 	feedbackCardWidth       = 80
 )
@@ -396,6 +397,8 @@ func (m *uiModel) recalcLayout() {
 	passNestedW := max(16, m.cardInnerWidth(passphraseCardWidth)-4)
 	m.passphraseInput.Width = max(12, passNestedW-3)
 	m.joinNickInput.Width = max(12, passNestedW-3)
+	curtainNestedW := max(16, m.cardInnerWidth(privacyCurtainCardWidth)-4)
+	m.curtainPassInput.Width = max(12, curtainNestedW-3)
 	if m.state == StateSessionOptions {
 		optNestedW := max(16, m.cardInnerWidth(sessionOptionsCardWidth)-4)
 		m.roomPassInput.Width = max(12, optNestedW-3)
@@ -655,13 +658,21 @@ func (m uiModel) renderChatBox() string {
 			extra += " " + PromptStyle.Render(fmt.Sprintf("[%d PENDING — /who]", m.roomPendingCount))
 		}
 		left = TitleStyle.Render("Veil") + " " + verboseInfoStyle.Render(roomLabel) + extra + tailBadge
+		f10Label := "[F10] hide"
+		if m.curtainRequiresPassphrase() {
+			f10Label = "[F10] lock"
+		}
 		if m.chatFocus == FocusChat {
 			right = InfoStyle.Render("[↑↓/PgUp/PgDn] [Tab] [Esc] input")
 		} else {
-			fullRight := InfoStyle.Render("[/who] [/exit] [/help] [F12] panic")
-			if lipgloss.Width(left)+lipgloss.Width(fullRight)+2 <= innerW {
-				right = fullRight
-			} else {
+			r1 := InfoStyle.Render("[/who] [/exit] [/help] " + f10Label + " [F12] panic")
+			r2 := InfoStyle.Render("[/who] [/exit] [/help] [F12] panic")
+			switch {
+			case lipgloss.Width(left)+lipgloss.Width(r1)+2 <= innerW:
+				right = r1
+			case lipgloss.Width(left)+lipgloss.Width(r2)+2 <= innerW:
+				right = r2
+			default:
 				right = InfoStyle.Render("[/who] [/help] [F12] panic")
 			}
 		}
@@ -676,13 +687,21 @@ func (m uiModel) renderChatBox() string {
 			peerLabel = m.peerNick + badge + " (" + onionDisplay + ")"
 		}
 		left = TitleStyle.Render("Veil") + " " + verboseInfoStyle.Render(peerLabel) + tailBadge
+		f10Label := "[F10] hide"
+		if m.curtainRequiresPassphrase() {
+			f10Label = "[F10] lock"
+		}
 		if m.chatFocus == FocusChat {
 			right = InfoStyle.Render("[↑↓/PgUp/PgDn] [Tab] [Esc] input")
 		} else {
-			fullRight := InfoStyle.Render("[/exit]  [/help]  [F12] panic")
-			if lipgloss.Width(left)+lipgloss.Width(fullRight)+2 <= innerW {
-				right = fullRight
-			} else {
+			r1 := InfoStyle.Render("[/exit] [/help] " + f10Label + " [F12] panic")
+			r2 := InfoStyle.Render("[/exit]  [/help]  [F12] panic")
+			switch {
+			case lipgloss.Width(left)+lipgloss.Width(r1)+2 <= innerW:
+				right = r1
+			case lipgloss.Width(left)+lipgloss.Width(r2)+2 <= innerW:
+				right = r2
+			default:
 				right = InfoStyle.Render("[/help]  [F12] panic")
 			}
 		}

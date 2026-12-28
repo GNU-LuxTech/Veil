@@ -19,10 +19,22 @@ import (
 	"github.com/GNU-LuxTech/Veil/internal/diag"
 	"github.com/GNU-LuxTech/Veil/internal/protocol"
 	"github.com/GNU-LuxTech/Veil/internal/room"
+	"github.com/GNU-LuxTech/Veil/internal/screen"
 	veiltor "github.com/GNU-LuxTech/Veil/internal/tor"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/cretz/bine/tor"
 )
+
+// detectCaptureAppsFunc is swappable in unit tests to keep session tests deterministic.
+var detectCaptureAppsFunc = screen.DetectCaptureApps
+
+// checkCaptureSoftwareCmd runs a one-shot non-blocking read-only process check when entering
+// an active session to warn if screen-capture, overlay, or remote-desktop software is running.
+func checkCaptureSoftwareCmd() tea.Cmd {
+	return func() tea.Msg {
+		return captureCheckMsg{detected: detectCaptureAppsFunc()}
+	}
+}
 
 // fetchTorCircuitCmd runs veiltor.LogCircuitInfo asynchronously when verbose is active.
 func fetchTorCircuitCmd(t *tor.Tor, forceAll bool) tea.Cmd {

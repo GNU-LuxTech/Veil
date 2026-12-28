@@ -93,6 +93,7 @@ Veil_App/
 │   ├── diag/                               # Thread-safe RAM-only 500-line diagnostics hub, color-coded levels & stderr mirror + tests
 │   ├── protocol/                           # Padded AEAD framing (512B / 32 KiB), jitter cover traffic, X25519+Ed25519 handshake, AEAD SessionHello/Decision, VEIL-BUSY/FULL sentinels, download sanitization + tests
 │   ├── room/                               # Ephemeral Group Room Star Hub, Guest Client, Ed25519 author-signed envelopes (VEIL-ROOM-MSG-v1), Host-signed rosters (VEIL-ROOM-ROSTER-v1), AEAD knock tokens + tests
+│   ├── screen/                             # Passive read-only Windows process-list capture/overlay/remote-desktop detector (CreateToolhelp32Snapshot) & stubs + tests
 │   ├── skull/                              # Zero-dep TrueColor binary-matrix /nuke skull animation, live status feed & parent shell close + tests
 │   ├── tor/                                # //go:embed tor.exe, extraction/SHA-256 verification, panic stop & compact circuit parser + tests
 │   ├── tui/                                # Bubble Tea 16-state app (styles, model, update, chat, room, layout, view, commands, legal, support, feedback, panic) + full TUI tests
@@ -136,7 +137,7 @@ Veil_App/
 - **`internal/protocol`** — Signed ephemeral X25519 + Ed25519 handshake (`PerformHandshake`), zero-CPU pre-handshake sentinels (`VEIL-BUSY-v1`, `VEIL-FULL-v1`), padded XChaCha20-Poly1305 framing (`512B` chat/control buckets / `32 KiB` file chunks), AEAD `SessionHello`/`SessionDecision` capability negotiation, randomized-jitter cover traffic (`SessionConn`), and `SanitizeDownloadName()`.
 - **`internal/room`** — Acyclic Ephemeral Group Rooms Star Hub & Guest Client (`envelope.go`, `hub.go`, `client.go`): per-message Ed25519 author signatures (`VEIL-ROOM-MSG-v1` with `roomID` + monotonic `(joinEpoch, seq)` replay protection), Host-signed roster updates (`VEIL-ROOM-ROSTER-v1`), constant-time AEAD knock passcode verification (`VEIL-ROOM-KNOCK-v1`), non-blocking buffered per-peer fan-out, and silent `/panic` teardown. See [[Ephemeral Group Rooms & Lobby Architecture]].
 - **`internal/vault`** — `~/.veil/` storage & atomic writes, KEK-DEK envelope `vault.key` (88B), HKDF-SHA256 subkeys (`VEIL-IDENTITY-v1`, `VEIL-CONTACTS-v1`), encrypted `identity.key` (104B) and `contacts.json` (disabled on disk in `--burner-mode`), 1-file passphrase rewrap, and `ShredVeilDirWithProgress()` for `/nuke`. See [[SAS Verification & TOFU Key Pinning]].
-- **`internal/tor` & `internal/canary` & `internal/diag` & `internal/clipboard` & `internal/skull`** — Embedded `tor.exe` (`//go:embed`) + SHA-256 verification + compact circuit parser (`internal/tor`); local TOFU binary integrity pinning (`internal/canary`); RAM-only 500-line color-coded diagnostics hub (`internal/diag`); pure-Go Win32/WinRT clipboard privacy copy & `Win+V` history clearing (`internal/clipboard`); zero-dep TrueColor binary-matrix `/nuke` skull animation, real-event status cascade & safe parent shell close (`internal/skull`). See [[Tor Integration & Verbose Diagnostics]].
+- **`internal/tor` & `internal/canary` & `internal/diag` & `internal/clipboard` & `internal/screen` & `internal/skull`** — Embedded `tor.exe` (`//go:embed`) + SHA-256 verification + compact circuit parser (`internal/tor`); local TOFU binary integrity pinning (`internal/canary`); RAM-only 500-line color-coded diagnostics hub (`internal/diag`); pure-Go Win32/WinRT clipboard privacy copy & `Win+V` history clearing (`internal/clipboard`); passive read-only Windows screen-capture/overlay/remote-desktop detector (`internal/screen`); zero-dep TrueColor binary-matrix `/nuke` skull animation, real-event status cascade & safe parent shell close (`internal/skull`). See [[Tor Integration & Verbose Diagnostics]].
 
 ### Connection Workflow
 
@@ -220,6 +221,7 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 ### Horizon — Road to `v1.0.0` (Unscheduled)
 - [ ] Independent third-party security audit *(GitHub `#23`, Milestone `#5`)*
 - [ ] Multi-platform builds (Linux, macOS, Windows, Android via Termux) *(GitHub `#24`, Milestone `#5`)*
+- [ ] Dedicated Desktop GUI track (`cmd/veil-gui/` + `internal/gui/` sharing `internal/` core) with native `HWND`-owned `WDA_EXCLUDEFROMCAPTURE` screen-capture protection *(future branch)*
 - [ ] `v1.0.0` public release & backwards-compatibility lock *(GitHub `#25`, Milestone `#5`)*
 
 *(Opt-in local session transcripts were deliberately dropped from the roadmap in `1c4e782` to preserve strict zero-persistence for messages.)*

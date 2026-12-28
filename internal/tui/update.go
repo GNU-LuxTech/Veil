@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/subtle"
 	"fmt"
 	"strings"
 	"time"
@@ -85,6 +86,11 @@ func (m *uiModel) leaveSessionToMainMenu(statusMsg string) {
 	}
 	m.chatBannerLines = nil
 	m.showChatBanner = false
+	m.privacyCurtain = false
+	m.curtainErr = ""
+	m.curtainFailedAttempts = 0
+	m.curtainPassInput.SetValue("")
+	m.curtainPassInput.Blur()
 	m.viewport.SetContent("")
 	m.textarea.Reset()
 	m.textarea.Blur()
@@ -323,6 +329,85 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.t.Close()
 			}
 			return m, tea.Quit
+		}
+		if msg.Type == tea.KeyF10 && m.supportsPrivacyCurtain() {
+			if !m.privacyCurtain {
+				m.privacyCurtain = true
+				m.curtainErr = ""
+				m.curtainFailedAttempts = 0
+				m.textarea.Blur()
+				m.roomPassInput.Blur()
+				if m.curtainRequiresPassphrase() {
+					m.curtainPassInput.SetValue("")
+					m.curtainPassInput.Focus()
+					return m, textinput.Blink
+				}
+				return m, nil
+			}
+			// When vault-locked, pressing F10 again must NOT bypass passphrase verification.
+			if m.curtainRequiresPassphrase() {
+				return m, nil
+			}
+			// Global --burner-mode (no vault.key): instant F10 resume.
+			m.privacyCurtain = false
+			if m.state == StateChat && m.chatFocus == FocusInput && !m.showSASModal {
+				m.textarea.Focus()
+				return m, textarea.Blink
+			}
+			if m.state == StateRoomKnock {
+				m.roomPassInput.Focus()
+				return m, textinput.Blink
+			}
+			return m, nil
+		}
+		if m.privacyCurtain {
+			if !m.curtainRequiresPassphrase() {
+				// Swallow all non-panic/non-resume keys while burner Privacy Curtain is up.
+				return m, nil
+			}
+			if msg.Type == tea.KeyEnter {
+				val := m.curtainPassInput.Value()
+				m.curtainPassInput.SetValue("")
+				if val == "" {
+					m.curtainErr = "Enter your master passphrase to unlock."
+					return m, nil
+				}
+				passBuf := []byte(val)
+				rk, err := vault.Unlock(passBuf) // wipes passBuf internally
+				matched := err == nil && subtle.ConstantTimeCompare(rk, m.rootKey) == 1
+				crypto.WipeBytes(rk)
+				if !matched {
+					const maxCurtainAttempts = 3
+					m.curtainFailedAttempts++
+					remaining := maxCurtainAttempts - m.curtainFailedAttempts
+					if remaining <= 0 {
+						executePanic(&m)
+						return m, tea.Quit
+					}
+					if remaining == 1 {
+						m.curtainErr = "Incorrect passphrase — FINAL attempt before /panic wipe!"
+					} else {
+						m.curtainErr = fmt.Sprintf("Incorrect passphrase — %d attempts remaining before /panic wipe.", remaining)
+					}
+					return m, nil
+				}
+				m.privacyCurtain = false
+				m.curtainErr = ""
+				m.curtainFailedAttempts = 0
+				m.curtainPassInput.Blur()
+				if m.state == StateChat && m.chatFocus == FocusInput && !m.showSASModal {
+					m.textarea.Focus()
+					return m, textarea.Blink
+				}
+				if m.state == StateRoomKnock {
+					m.roomPassInput.Focus()
+					return m, textinput.Blink
+				}
+				return m, nil
+			}
+			var cmd tea.Cmd
+			m.curtainPassInput, cmd = m.curtainPassInput.Update(msg)
+			return m, cmd
 		}
 		if msg.Type == tea.KeyCtrlL {
 			cmd := m.toggleVerboseDrawerVisibility()
@@ -1003,7 +1088,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
 				}
 				m.chatSub = startReader(m.sess)
-				cmds := []tea.Cmd{cmd, waitForChatMsg(m.chatSub), textarea.Blink}
+				cmds := []tea.Cmd{cmd, waitForChatMsg(m.chatSub), checkCaptureSoftwareCmd(), textarea.Blink}
 				if diag.IsEnabled() && m.t != nil {
 					cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
 				}
@@ -1051,7 +1136,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
 			}
 			m.chatSub = startReader(m.sess)
-			cmds := []tea.Cmd{cmd, waitForChatMsg(m.chatSub), textarea.Blink}
+			cmds := []tea.Cmd{cmd, waitForChatMsg(m.chatSub), checkCaptureSoftwareCmd(), textarea.Blink}
 			if diag.IsEnabled() && m.t != nil {
 				cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
 			}
@@ -1096,7 +1181,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
 				}
 				m.chatSub = startReader(m.sess)
-				cmds := []tea.Cmd{waitForChatMsg(m.chatSub), textarea.Blink}
+				cmds := []tea.Cmd{waitForChatMsg(m.chatSub), checkCaptureSoftwareCmd(), textarea.Blink}
 				if diag.IsEnabled() && m.t != nil {
 					cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
 				}
@@ -1163,7 +1248,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.sess.StartCoverTraffic(3*time.Second, 12*time.Second)
 				}
 				m.chatSub = startReader(m.sess)
-				cmds := []tea.Cmd{waitForChatMsg(m.chatSub), textarea.Blink}
+				cmds := []tea.Cmd{waitForChatMsg(m.chatSub), checkCaptureSoftwareCmd(), textarea.Blink}
 				if diag.IsEnabled() && m.t != nil {
 					cmds = append(cmds, fetchTorCircuitCmd(m.t, false))
 				}

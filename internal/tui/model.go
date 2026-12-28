@@ -160,6 +160,9 @@ type chatStream struct {
 type circuitSnapshotMsg struct {
 	lines []string
 }
+type captureCheckMsg struct {
+	detected []string
+}
 type roomDialedMsg struct {
 	conn           net.Conn
 	sess           *protocol.SessionConn
@@ -240,8 +243,11 @@ type uiModel struct {
 	joinStatusMsg     string
 
 	// Passphrase state
-	passphraseInput    textinput.Model
-	confirmMode        bool
+	passphraseInput       textinput.Model
+	curtainPassInput      textinput.Model
+	curtainErr            string
+	curtainFailedAttempts int
+	confirmMode           bool
 	tempPassBuf        []byte
 	passphraseErr      string
 	changePassStep     int
@@ -304,6 +310,7 @@ type uiModel struct {
 	// Diagnostics Drawer (-v / Ctrl+L) & 3-Box Focus
 	showVerboseDrawer bool
 	showChatBanner    bool
+	privacyCurtain    bool
 	chatBannerLines   []string
 	chatFocus         ChatFocus
 	chatAutoTail      bool
@@ -360,6 +367,13 @@ func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
 	pi.EchoMode = textinput.EchoPassword
 	pi.EchoCharacter = '*'
 	pi.Width = 40
+
+	// Privacy Curtain Unlock Input
+	cpi := textinput.New()
+	cpi.Placeholder = "Master passphrase"
+	cpi.EchoMode = textinput.EchoPassword
+	cpi.EchoCharacter = '*'
+	cpi.Width = 40
 
 	// Spinner
 	s := spinner.New()
@@ -424,6 +438,7 @@ func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
 		splashPulseOn:      true,
 		contacts:           contacts,
 		passphraseInput:    pi,
+		curtainPassInput:   cpi,
 		roomMaxPeers:       room.DefaultMaxPeers,
 		roomPassInput:      rpi,
 		list:               l,
