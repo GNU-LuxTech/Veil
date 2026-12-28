@@ -42,8 +42,21 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 3 days · 16 entries
-> > [!abstract]- `2026-12-28` · **2 entries**
+> [!example]- **Week 4** · 3 days · 17 entries
+> > [!abstract]- `2026-12-28` · **3 entries**
+> > > [!note]- `00:58` — Fixed Spacebar Toggle in `StateSessionOptions` (`KeyRunes(' ')` on Windows) & Crisp `[X]` Indicator (`#36`)
+> > > - **Category:** Bug Fix / TUI
+> > > - **Summary:** Fixed Spacebar not toggling checkboxes in `StateSessionOptions` during live Windows testing: Bubble Tea `v1.3.10` (`coninput`) emits `KeyRunes{' '}` (`keyMsg.String() == " "`) rather than `tea.KeySpace` on Windows terminals. Handled `" "` alongside `tea.KeySpace` and `x`/`X`, switched checked boxes from `[×]` to bold ASCII `[X]` for sharper readability, and updated `options_test.go` to test real `KeyRunes(' ')` events.
+> > > - **Affected Files:**
+> > >   - `internal/tui/update.go` — Matched `case " ", "x", "X":` in `StateSessionOptions` alongside `tea.KeySpace`.
+> > >   - `internal/tui/view.go` — Rendered checked checkboxes as `[X]` for crisp terminal visibility.
+> > >   - `internal/tui/options_test.go` — Tested real-terminal `tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}` toggling and `[X]` assertions.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test ./...` — Passed across all 9 internal packages.
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux `amd64` cross-compile — Both passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** TUI input-handling fix only; cryptography, Tor routing, and experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Live-retest Spacebar toggling in `.\veil.exe`, then commit/push (`#36`).
 > > > [!note]- `00:52` — Implemented `#36`: Interactive Host/Join Session Options Modal (`-v`, `Auto-Accept`, `Burner`) & Passphrase `[Ctrl+B]` Burner Mode
 > > > - **Category:** Feature / TUI / UX
 > > > - **Summary:** Added a centered Veil Purple pre-launch `StateSessionOptions` modal shown on **Host** (`Main Menu → Session Options → Host`) and after selecting a target on **Join** (`Main Menu → Join → Session Options → Connect`, displaying target contact/`.onion`), letting double-click and interactive users toggle `[ ] Verbose (-v)`, `[ ] Auto-Accept`, and `[ ] Burner` (per-session throwaway RAM-only Ed25519 keypair preserving `m.vaultIdentity` and zeroing it on return/panic/`Ctrl+C`) via `←/→`, `Space`, `Enter`, and `Esc` with dynamic helper hints. Also added `[Ctrl+B]` Burner Mode directly on `StateCreatePassphrase` and `StateEnterPassphrase` to skip creating/unlocking a vault with zero vault disk I/O.

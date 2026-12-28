@@ -235,7 +235,7 @@ func (m uiModel) renderSessionOptionsCard() string {
 	for i, o := range opts {
 		box := "[ ]"
 		if o.checked {
-			box = "[×]"
+			box = "[X]"
 		}
 		text := box + " " + o.label
 		switch {

@@ -107,18 +107,19 @@ func TestHostAndJoinSessionOptionsModalFlow(t *testing.T) {
 		t.Fatalf("expected Esc from Host Session Options to return to StateMainMenu, got %v", m.state)
 	}
 
-	// Re-open Host Session Options and toggle all 3 checkboxes: Verbose (-v), Auto-Accept, Burner.
+	// Re-open Host Session Options and toggle all 3 checkboxes using both real-terminal
+	// KeyRunes(' ') (what Windows Bubble Tea sends for Spacebar) and tea.KeySpace.
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(uiModel)
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace}) // toggle Verbose ON
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}) // real Windows Spacebar -> Verbose ON
 	m = updated.(uiModel)
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
 	m = updated.(uiModel)
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace}) // toggle Auto-Accept ON
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace}) // KeySpace -> Auto-Accept ON
 	m = updated.(uiModel)
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
 	m = updated.(uiModel)
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace}) // toggle Burner ON
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}}) // real Windows Spacebar -> Burner ON
 	m = updated.(uiModel)
 
 	if !m.optVerbose || !m.optAutoAccept || !m.optBurner {
@@ -135,7 +136,7 @@ func TestHostAndJoinSessionOptionsModalFlow(t *testing.T) {
 		if len(lines) != h {
 			t.Fatalf("StateSessionOptions (%dx%d) rendered %d rows, want exact %d", w, h, len(lines), h)
 		}
-		for _, want := range []string{"Host Session Options", "BURNER", "[×] Verbose (-v)", "[×] Auto-Accept", "[×] Burner", "NO WARRANTY"} {
+		for _, want := range []string{"Host Session Options", "BURNER", "[X] Verbose (-v)", "[X] Auto-Accept", "[X] Burner", "NO WARRANTY"} {
 			if !strings.Contains(view, want) {
 				t.Fatalf("StateSessionOptions (%dx%d) missing %q:\n%s", w, h, want, view)
 			}

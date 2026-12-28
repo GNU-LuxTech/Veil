@@ -642,7 +642,7 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				case "l", "L":
 					m.optCursor = (m.optCursor + 1) % 3
 					return m, nil
-				case "x", "X":
+				case " ", "x", "X":
 					m.toggleCurrentSessionOption()
 					return m, nil
 				}
