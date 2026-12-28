@@ -6,7 +6,7 @@ tags: [veil, spec, architecture, lobby, group-chat, tor, crypto]
 status: draft
 ---
 
-Back to [[Project Summary]]. Related: [[Cryptography & Identity Architecture]], [[SAS Verification & TOFU Key Pinning]], [[Tor Integration & Verbose Diagnostics]], [[TUI Architecture & Engineering Decisions]], [[Draft v1.0.0-alpha.5]].
+Back to [[Project Summary]]. Related: [[Cryptography & Identity Architecture]], [[SAS Verification & TOFU Key Pinning]], [[Tor Integration & Verbose Diagnostics]], [[TUI Architecture & Engineering Decisions]], [[v1.0.0-alpha.5]].
 
 # Ephemeral Group Rooms & Lobby Architecture (Draft — Candidate for `v1.0.0-Alpha.6`)
 

@@ -117,7 +117,7 @@ Veil_App/
     │       ├── v1.0.0-alpha.2.md
     │       ├── v1.0.0-alpha.3.md
     │       ├── v1.0.0-alpha.4.md
-    │       └── Draft v1.0.0-alpha.5.md
+    │       └── v1.0.0-alpha.5.md
     └── AGY Governance & Engineering Log/
         ├── AGY - Instructions.md           # Rules 1–11 scoped strictly to GNU-LuxTech/Veil
         └── AGY - Memory.md                 # 5-tier vault & governance work log
@@ -247,7 +247,7 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [[v1.0.0-alpha.2]] — Persistent encrypted `identity.key` & `--burner-mode` release notes.
 - [[v1.0.0-alpha.3]] — Contacts menu, `/help`, and `--auto-accept` release notes.
 - [[v1.0.0-alpha.4]] — Phase 4 hardening release notes (`vault.key`, SAS/TOFU, HKDF + padding, `/panic` + clipboard/`Win+V`, Canary Mode, `-v`, CI/CD).
-- [[Draft v1.0.0-alpha.5]] — Draft release notes (Website + GitHub `--stub` copy) accumulating post-`alpha.4` work (`#26`–`#35`).
+- [[v1.0.0-alpha.5]] — TUI overhaul, Split `-v` Diagnostics Drawer, centered cards, Session Options, `/clear`, `/nuke`, guided Feedback wizard, 1:1 `"Host is busy"` gate, GPLv3 legal/support viewers, and modular `cmd/veil/` + `internal/` Go layout (`#26`–`#38`).
 
 ### `AGY Governance & Engineering Log/`
 - [[AGY - Instructions]] — Active Rules 1–11, note template, and dual-log routing specification.

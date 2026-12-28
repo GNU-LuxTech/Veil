@@ -35,11 +35,21 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 4 days · 15 entries
-> > [!abstract]- `2026-12-28` · **2 entries**
+> [!example]- **Week 4** · 4 days · 16 entries
+> > [!abstract]- `2026-12-28` · **3 entries**
+> > > [!note]- `16:33` — Prepared `v1.0.0-Alpha.5` Release, `Veil_Website` Changelog + Interactive Widget & Vault Promotion
+> > > - **Category:** Release Engineering / Documentation / Governance
+> > > - **Summary:** Pushed 17 commits to `GNU-LuxTech/Veil` `main` (`0dc08b1..97ad8cb`), confirmed green `CI` (`52325983667`), auto-closed `#32`–`#38` and marked them `Done` on **Veil Roadmap**, tagged `v1.0.0-Alpha.5` (`release.yml` run `52326260129`, `20.4 MB` `veil.exe`, SHA-256 `af9262af791208eefe4c107b9fee83827fcbcc3239e7a24e6b996e5edd18a260` locally verified), authored `Veil_Website` changelog + 5-step interactive widget (`alpha5-tui-lifecycle`) + homepage version/CLI/roadmap sync (`build-changelog.mjs --check` passing), promoted [[v1.0.0-alpha.5]] in the vault (retiring `Draft v1.0.0-alpha.5.md`), and staged clean signing artifacts (`veil.exe`, `SHA256SUMS`, `release-stub.md`) for Mattia's offline PGP signature.
+> > > - **Affected Notes / Files:**
+> > >   - `Active Development/Releases/v1.0.0-alpha.5.md` — Promoted active release note (`authors: [Mattia]`, verified `20.4 MB` & `SHA256SUMS` hash, canonical website link).
+> > >   - `Active Development/Releases/Draft v1.0.0-alpha.5.md` — Removed superseded staging draft and converted retired historical log WikiLinks to inline code spans.
+> > >   - `Master Hubs & Overview/Project Summary.md`, `v1.0.0-alpha.4.md`, `Ephemeral Group Rooms & Lobby Architecture.md` — Registered and cross-linked [[v1.0.0-alpha.5]].
+> > >   - `Veil_Website` — Added `content/changelog/v1.0.0-alpha.5.md`, `content/changelog/widgets/alpha5-tui-lifecycle.json`, updated `Website/index.html` (v1.0.0-Alpha.5 badges, `/nuke` + `/clear` + `/verbose`/`/circuit` CLI rows, roadmap refinements), and rebuilt all 8 generated changelog/RSS/sitemap artifacts.
+> > > - **Verification:** Verified green `CI` & `release.yml`, exact local SHA-256 match (`MATCH=True`), `build-changelog.mjs --check` drift-free output, zero broken `[[WikiLinks]]` across `Veil_Obsidian_Vault/`, and exact Week 4 / Day counters.
+> > > - **Follow-Ups:** Mattia offline PGP-signs `SHA256SUMS` → upload `SHA256SUMS.asc`, commit & push `Veil_Website` + `Veil_App` vault promotion on approval, apply `release-stub.md` to Draft Release, and publish `v1.0.0-Alpha.5`.
 > > > [!note]- `01:56` — Logged `Ephemeral Group Rooms & Lobby Architecture` Spec (Candidate `v1.0.0-Alpha.6`), Opened `#38` & Synced `Draft v1.0.0-alpha.5`
 > > > - **Category:** Architecture Spec / Documentation / Project Tracking
-> > > - **Summary:** Captured the multi-peer Ephemeral Group Rooms & Lobby architecture brainstorm (Star Hub + Ed25519 author-signed envelopes `"VEIL-ROOM-MSG-v1" || roomID || uint64(seq) || body`, trade-offs vs. Full Mesh, room lifecycle/evaporation on Host exit or `/panic`/`/nuke`, lobby admission, threat model, and phased rollout plan) as a `status: draft` technical spec candidate for `v1.0.0-Alpha.6`, registered it in [[Project Summary]] (Rule 6), opened GitHub Issue `#38` on Milestone `#6` (`Refinements & Polish`) and Project `#6` (`Veil Roadmap`, `In Progress`), and synced [[TUI Architecture & Engineering Decisions]] and [[Draft v1.0.0-alpha.5]] with `#38` (and `#37`'s commit SHA `3bae93b`).
+> > > - **Summary:** Captured the multi-peer Ephemeral Group Rooms & Lobby architecture brainstorm (Star Hub + Ed25519 author-signed envelopes `"VEIL-ROOM-MSG-v1" || roomID || uint64(seq) || body`, trade-offs vs. Full Mesh, room lifecycle/evaporation on Host exit or `/panic`/`/nuke`, lobby admission, threat model, and phased rollout plan) as a `status: draft` technical spec candidate for `v1.0.0-Alpha.6`, registered it in [[Project Summary]] (Rule 6), opened GitHub Issue `#38` on Milestone `#6` (`Refinements & Polish`) and Project `#6` (`Veil Roadmap`, `In Progress`), and synced [[TUI Architecture & Engineering Decisions]] and `Draft v1.0.0-alpha.5.md` with `#38` (and `#37`'s commit SHA `3bae93b`).
 > > > - **Affected Notes / Files:**
 > > >   - `Core Technical Specifications/Ephemeral Group Rooms & Lobby Architecture.md` — Created `status: draft` architecture specification (`authors: [Mattia]`, backlinked to [[Project Summary]]).
 > > >   - `Master Hubs & Overview/Project Summary.md` — Registered [[Ephemeral Group Rooms & Lobby Architecture]] in Section 2 tree and Section 5 Vault Notes Map.
@@ -50,12 +60,12 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 > > > - **Follow-Ups:** Commit `#38` and vault docs upon Mattia's approval; revisit [[Ephemeral Group Rooms & Lobby Architecture]] when scoping `v1.0.0-Alpha.6`.
 > > > [!note]- `00:32` — Removed Archived `Unreleased (Post v1.0.0-alpha.3).md` & Created `Draft v1.0.0-alpha.5.md` (Website + GitHub Release Copy)
 > > > - **Category:** Release Engineering / Documentation / Vault Structure
-> > > - **Summary:** Removed the obsolete archived `Unreleased (Post v1.0.0-alpha.3).md` draft, replaced the post-`alpha.4` staging note with [[Draft v1.0.0-alpha.5]] containing ready-to-paste `Veil_Website` changelog markdown (`content/changelog/v1.0.0-alpha.5.md`), GitHub Release `--stub` copy, and the `#26`–`#35` commit inventory, updated [[Project Summary]] (Rule 6), and scrubbed all retired `Unreleased` WikiLinks across `Releases/` and historical log entries so zero broken WikiLinks remain.
+> > > - **Summary:** Removed the obsolete archived `Unreleased (Post v1.0.0-alpha.3).md` draft, replaced the post-`alpha.4` staging note with `Draft v1.0.0-alpha.5.md` containing ready-to-paste `Veil_Website` changelog markdown (`content/changelog/v1.0.0-alpha.5.md`), GitHub Release `--stub` copy, and the `#26`–`#35` commit inventory, updated [[Project Summary]] (Rule 6), and scrubbed all retired `Unreleased` WikiLinks across `Releases/` and historical log entries so zero broken WikiLinks remain.
 > > > - **Affected Notes / Files:**
 > > >   - `Active Development/Releases/Draft v1.0.0-alpha.5.md` — Created release draft (`authors: [Mattia]`, `status: draft`) with full Website + GitHub copy for `#26`–`#35`.
 > > >   - `Active Development/Releases/Unreleased (Post v1.0.0-alpha.3).md` — Removed obsolete archived pre-`alpha.4` draft on disk.
-> > >   - `Master Hubs & Overview/Project Summary.md` — Removed retired `Unreleased` entries and registered [[Draft v1.0.0-alpha.5]] in Section 2 & Section 5.
-> > >   - `Active Development/Releases/v1.0.0-alpha.md`, `v1.0.0-alpha.3.md`, `v1.0.0-alpha.4.md` — Updated footer WikiLinks to point to [[v1.0.0-alpha.4]] and [[Draft v1.0.0-alpha.5]] (original frontmatter preserved).
+> > >   - `Master Hubs & Overview/Project Summary.md` — Removed retired `Unreleased` entries and registered `Draft v1.0.0-alpha.5.md` in Section 2 & Section 5.
+> > >   - `Active Development/Releases/v1.0.0-alpha.md`, `v1.0.0-alpha.3.md`, `v1.0.0-alpha.4.md` — Updated footer WikiLinks to point to [[v1.0.0-alpha.4]] and `Draft v1.0.0-alpha.5.md` (original frontmatter preserved).
 > > >   - `AGY Governance & Engineering Log/AGY - Memory.md` — Logged this update under `2026-12-28` (`Week 4 · 4 days · 14 entries`) and converted retired historical `Unreleased (Post v1.0.0-alpha.3)` WikiLinks to inline code spans.
 > > > - **Verification:** Verified zero broken `[[WikiLinks]]` across the entire vault, Rule 1 frontmatter (`authors: [Mattia]`), Rule 6 registration, accurate Week 4/Day counters, and zero mutating Git commands run.
 > > > - **Follow-Ups:** Review/edit `Draft v1.0.0-alpha.5.md` copy, push pending `#32`–`#35` + vault commits when ready, and fill in `SHA256SUMS` + `<ASSET_SIZE_MB>` when cutting `v1.0.0-Alpha.5`.

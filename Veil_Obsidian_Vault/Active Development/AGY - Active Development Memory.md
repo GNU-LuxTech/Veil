@@ -75,7 +75,7 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 > > > - **Affected Files:**
 > > >   - `internal/tui/feedback.go` & `internal/tui/feedback_test.go` — Implemented 3-step guided wizard, Markdown formatter, `%20`-encoded `mailto:` & GitHub URL builders, strict URL allowlist (`validateFeedbackURL`), safe OS launcher (`openExternalURL`), CLI/chat notices, and 4 unit test suites.
 > > >   - `internal/tui/{model,layout,update,view,chat,panic,verbose_test}.go`, `cmd/veil/main.go` — Added `StateFeedback`, Main Menu `Feedback` entry, `/feedback`, `--feedback`, draft scrubbing in `wipeModelMemory()`, and `preSessionStates` coverage.
-> > >   - `README.md`, `Veil_Obsidian_Vault/**` — Synced `--feedback`, `/feedback`, 15-state TUI spec, [[Project Summary]], and [[Draft v1.0.0-alpha.5]].
+> > >   - `README.md`, `Veil_Obsidian_Vault/**` — Synced `--feedback`, `/feedback`, 15-state TUI spec, [[Project Summary]], and `Draft v1.0.0-alpha.5.md`.
 > > > - **Verification:**
 > > >   - `go vet ./...` — Passed (`exit 0`).
 > > >   - `go test ./...` — Passed across all 9 internal packages including all 4 suites in `feedback_test.go`.
@@ -103,7 +103,7 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 > > >   - `internal/tui/model.go`, `layout.go`, `view.go` — Added `StateSessionOptions` (14th state), `vaultIdentity`, `sessionBurner`, `optCursor`/`optVerbose`/`optAutoAccept`/`optBurner`, `buildMainMenuList()`, `renderSessionOptionsCard()`, and `[Ctrl+B] burner` passphrase hints.
 > > >   - `internal/tui/update.go`, `chat.go`, `panic.go` — Wired `activateBurnerFromPassphrase()`, `openSessionOptions()`, `toggleCurrentSessionOption()`, `launchSessionWithOptions()`, `restoreVaultIdentity()`, `isActiveBurner()` / `activeVaultKey()` for RAM-only contact ops in per-session burner mode, and `crypto.WipeBytes(m.vaultIdentity)` in `Ctrl+C` & `wipeModelMemory()`.
 > > >   - `internal/tui/options_test.go` & `verbose_test.go` — Added `TestPassphraseCtrlBEntersBurnerModeWithoutTouchingDisk` and `TestHostAndJoinSessionOptionsModalFlow`, plus registered `StateSessionOptions` in `preSessionStates`.
-> > >   - `Veil_Obsidian_Vault/**` — Synced [[TUI Architecture & Engineering Decisions]], [[Project Summary]], and [[Draft v1.0.0-alpha.5]].
+> > >   - `Veil_Obsidian_Vault/**` — Synced [[TUI Architecture & Engineering Decisions]], [[Project Summary]], and `Draft v1.0.0-alpha.5.md`.
 > > > - **Verification:**
 > > >   - `go vet ./...` — Passed (`exit 0`).
 > > >   - `go test ./...` — Passed across all 9 internal packages including `options_test.go`.
