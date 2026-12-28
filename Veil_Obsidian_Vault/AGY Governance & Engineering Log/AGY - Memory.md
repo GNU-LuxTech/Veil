@@ -35,8 +35,17 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 4 days · 19 entries
-> > [!abstract]- `2026-12-28` · **6 entries**
+> [!example]- **Week 4** · 4 days · 20 entries
+> > [!abstract]- `2026-12-28` · **7 entries**
+> > > [!note]- `23:52` — Prepared `v1.0.0-Alpha.6` Release, `Veil_Website` Changelog + Widget & Vault Promotion
+> > > - **Category:** Release Engineering / Documentation / Governance
+> > > - **Summary:** Committed `#41` (`0eaf7b5`) and pushed `8d4e866..0eaf7b5` to `GNU-LuxTech/Veil` `main`, confirmed green GitHub Actions `CI` (`52402457345`, all 11 packages with `-race`), verified `#41` auto-closed and moved to `Done` on **Veil Roadmap** (while tracking `/ping` as `#42` `Todo`), tagged & pushed `v1.0.0-Alpha.6` (`release.yml` run `52402700632`, `21.6 MB` `veil.exe`, SHA-256 `0cdaadfa3e70979ea6f3baf791491aaa854294c43e76dd0341ce61fd717921a5` locally verified `HASH_MATCH=True`), authored `Veil_Website` `v1.0.0-alpha.6.md` + 5-step interactive widget (`alpha6-rooms-opsec.json`) + homepage sync, promoted [[v1.0.0-alpha.6]] in the vault, and staged clean signing artifacts (`veil.exe`, `SHA256SUMS`, `release-stub.md`) in `Release_Staging/v1.0.0-Alpha.6/` for Mattia's offline PGP signature.
+> > > - **Affected Notes / Files:**
+> > >   - `Active Development/Releases/v1.0.0-alpha.6.md` *(new)* — Promoted active release note (`authors: [Mattia]`, verified `21.6 MB` & `SHA256SUMS` hash, canonical website link).
+> > >   - `Master Hubs & Overview/Project Summary.md` & `Active Development/Releases/v1.0.0-alpha.5.md` — Registered and cross-linked [[v1.0.0-alpha.6]].
+> > >   - `Veil_Website` — Added `content/changelog/v1.0.0-alpha.6.md`, `content/changelog/widgets/alpha6-rooms-opsec.json`, updated `Website/index.html` (`v1.0.0-Alpha.6` badges, balanced 13-row CLI/command cards, roadmap), and rebuilt generated changelog/RSS/sitemap artifacts.
+> > > - **Verification:** Verified green `CI` (`52402457345`) & `release.yml` (`52402700632`), exact local SHA-256 match (`HASH_MATCH=True`), `build-changelog.mjs --check`, zero-inline CSP audit, `wrangler deploy --dry-run`, zero broken `[[WikiLinks]]` across both vaults, and exact Week 4 / Day counters.
+> > > - **Follow-Ups:** Mattia offline PGP-signs `SHA256SUMS` in `Release_Staging/v1.0.0-Alpha.6/` → upload `SHA256SUMS.asc`, commit & push `Veil_Website` + `Veil_App` vault release note on approval, apply `release-stub.md` to Draft Release, and publish `v1.0.0-Alpha.6`.
 > > > [!note]- `23:24` — Logged Post-`v1.0.0` `Decentralized Tor Forum & Sibling Product Exploration` Draft Spec
 > > > - **Category:** Strategy / Spec Update / Vault Structure
 > > > - **Summary:** Captured the long-term strategic brainstorm for a classic Tor/Ed25519 encrypted Forum/BBS sibling product (product separation from Veil's RAM-only messenger, GPLv3 sole-author dual-licensing & third-party PR considerations, open-client vs. managed-hosting/anti-spam monetization analysis, legal hosting research questions, and locked sequencing: ship `Veil v1.0.0-Alpha.6 → v1.0.0` + future GUI first, then explore the forum in its own separate repo) as a `status: draft` vault note and registered it in [[Project Summary]] (Rule 6).
