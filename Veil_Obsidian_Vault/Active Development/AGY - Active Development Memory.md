@@ -42,8 +42,21 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 3 days · 17 entries
-> > [!abstract]- `2026-12-28` · **3 entries**
+> [!example]- **Week 4** · 3 days · 18 entries
+> > [!abstract]- `2026-12-28` · **4 entries**
+> > > [!note]- `01:18` — Implemented `#37`: Zero-Backend Guided 3-Step Feedback Wizard (`StateFeedback`), `/feedback` & `--feedback`
+> > > - **Category:** Feature / TUI / OPSEC
+> > > - **Summary:** Built Option A's zero-backend, zero-telemetry guided feedback workflow preserving Veil's zero-central-servers guarantee. Added `StateFeedback` (15th state, Main Menu → `Feedback`): Step `1/3` category selector (`Bug Report`, `Feature / Idea`, `Security Notice`), Step `2/3` Title + multi-line Details + sanitized env toggle (`OS/arch/Go` only, handling Windows `KeyRunes{' '}` Spacebar), and Step `3/3` delivery options with an explicit outside-Tor `[y/N]` confirmation gate before launching allowlisted pre-filled GitHub Issue or `mailto:contact@gnuluxtech.com` URLs (`rundll32 url.dll,FileProtocolHandler` on Windows, `open` on macOS, `xdg-open` on Linux) plus offline Win+V-excluded safe clipboard copy. `Security Notice` disables public GitHub Issue actions and routes strictly to private email. Also added local in-chat `/feedback`, CLI `--feedback`, and panic memory scrubbing of feedback drafts.
+> > > - **Affected Files:**
+> > >   - `internal/tui/feedback.go` & `internal/tui/feedback_test.go` — Implemented 3-step guided wizard, Markdown formatter, `%20`-encoded `mailto:` & GitHub URL builders, strict URL allowlist (`validateFeedbackURL`), safe OS launcher (`openExternalURL`), CLI/chat notices, and 4 unit test suites.
+> > >   - `internal/tui/{model,layout,update,view,chat,panic,verbose_test}.go`, `cmd/veil/main.go` — Added `StateFeedback`, Main Menu `Feedback` entry, `/feedback`, `--feedback`, draft scrubbing in `wipeModelMemory()`, and `preSessionStates` coverage.
+> > >   - `README.md`, `Veil_Obsidian_Vault/**` — Synced `--feedback`, `/feedback`, 15-state TUI spec, [[Project Summary]], and [[Draft v1.0.0-alpha.5]].
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test ./...` — Passed across all 9 internal packages including all 4 suites in `feedback_test.go`.
+> > >   - `go build -o veil.exe ./cmd/veil`, Linux `amd64` cross-compile, and `.\veil.exe --feedback` — All passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Zero backend servers or automatic network calls; external URL launches are strictly allowlisted (`github.com/GNU-LuxTech/Veil/issues/new?` and `mailto:contact@gnuluxtech.com?`), gated behind an explicit outside-Tor `[y/N]` warning, and avoid `cmd.exe` shell metacharacter injection; Security Notices cannot be routed to public GitHub. Experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Live-test Main Menu → `Feedback` (Bug Report, Security Notice, safe copy, outside-Tor cancel/confirm), then commit locally or push (`Closes #37`).
 > > > [!note]- `00:58` — Fixed Spacebar Toggle in `StateSessionOptions` (`KeyRunes(' ')` on Windows) & Crisp `[X]` Indicator (`#36`)
 > > > - **Category:** Bug Fix / TUI
 > > > - **Summary:** Fixed Spacebar not toggling checkboxes in `StateSessionOptions` during live Windows testing: Bubble Tea `v1.3.10` (`coninput`) emits `KeyRunes{' '}` (`keyMsg.String() == " "`) rather than `tea.KeySpace` on Windows terminals. Handled `" "` alongside `tea.KeySpace` and `x`/`X`, switched checked boxes from `[×]` to bold ASCII `[X]` for sharper readability, and updated `options_test.go` to test real `KeyRunes(' ')` events.

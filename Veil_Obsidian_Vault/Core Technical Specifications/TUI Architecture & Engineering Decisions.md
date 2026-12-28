@@ -16,7 +16,7 @@ Veil uses a **hybrid CLI/TUI** built on Charm's Bubble Tea (`v1.3.10`), Bubbles 
 
 ## 1. Bubble Tea State Machine (`internal/tui/model.go:AppState`)
 
-All 14 states defined in `internal/tui/` (split cleanly across `styles.go`, `model.go`, `update.go`, `chat.go`, `layout.go`, `view.go`, `commands.go`, `legal.go`, `support.go`, and `panic.go` in `#28`–`#36`):
+All 15 states defined in `internal/tui/` (split cleanly across `styles.go`, `model.go`, `update.go`, `chat.go`, `layout.go`, `view.go`, `commands.go`, `legal.go`, `support.go`, `feedback.go`, and `panic.go` in `#28`–`#37`):
 
 | State | Purpose |
 | :--- | :--- |
@@ -34,6 +34,7 @@ All 14 states defined in `internal/tui/` (split cleanly across `styles.go`, `mod
 | `StateFatalError` | Red-bordered (`196`) framed session box displaying fatal error details above the optional Diagnostics drawer; `Esc` closes Tor and returns to `StateMainMenu`. |
 | `StateLicense` | Framed, scrollable GPLv3 license, redistribution summary, §15–16 warranty disclaimer, and `contact@gnuluxtech.com` viewer reachable from Main Menu's `License` item (`Esc`/`q`/`Enter` returns to menu). |
 | `StateSupport` | Framed, scrollable voluntary support viewer reachable from Main Menu's `Support Veil` item showing GitHub Sponsors, Monero (`XMR`), Bitcoin (`BTC`), and Lightning (`gnuluxtech@cake.cash`) with `[1]`–`[4]` safe Win+V-excluded copy hotkeys (`Esc`/`q`/`Enter` returns to menu). |
+| `StateFeedback` | Centered 3-step guided Feedback wizard (`#37`, Main Menu → `Feedback`): Step `1/3` category (`Bug Report`, `Feature / Idea`, `Security Notice`), Step `2/3` Title + Details + optional sanitized env toggle (`OS/arch/Go` only), Step `3/3` pre-filled GitHub Issue / `mailto:contact@gnuluxtech.com` behind an explicit outside-Tor `[y/N]` gate (Security Notices block public GitHub) plus offline Win+V-excluded safe copy. |
 
 ### Hybrid CLI Flag Routing (`cmd/veil/main.go:main`)
 
@@ -48,6 +49,7 @@ All 14 states defined in `internal/tui/` (split cleanly across `styles.go`, `mod
 | `-v` | Opens the bottom Split Diagnostics Drawer on launch (RAM-only 500-line ring buffer via `internal/diag`; `Ctrl+L` hides/shows drawer while active, `/verbose on \| off` controls live mode). Independent of `--quiet`. |
 | `--license` | Prints the GNU GPLv3 notice, redistribution conditions, §15–16 warranty disclaimer, and `contact@gnuluxtech.com`, then exits. |
 | `--warranty` | Prints the GPLv3 §15–16 Disclaimer of Warranty and Limitation of Liability, then exits. |
+| `--feedback` | Prints bug report, feature idea, and private security disclosure channels (zero central telemetry), then exits. |
 | `--support` | Prints voluntary support & donation channels (GitHub Sponsors, XMR, BTC, Lightning), then exits. |
 | `--help`, `-h` | Prints styled CLI flag and in-chat command reference. |
 
@@ -92,6 +94,7 @@ Implemented in `c6e539c` (`2026-08-14`), reusing the active encrypted AEAD strea
 | Command | Status | Effect |
 | :--- | :--- | :--- |
 | `/help` | Implemented | Lists available in-session commands |
+| `/feedback` | Implemented | Prints local bug report, feature idea & private security disclosure channels (directing users to Main Menu → `Feedback` for the guided builder) |
 | `/clear [diag \| all]` | Implemented | Clears local Chat Box (`/clear`), `-v` diagnostics log buffer (`/clear diag`), or both (`/clear all`) without notifying the peer; re-anchors any live file transfer bar at index `0` |
 | `/sas`, `/verify` | Implemented | Opens interactive NATO SAS & hex fingerprint modal |
 | `/verbose on \| off` | Implemented | Explicitly turns live verbose diagnostics ON (opens drawer + refreshes Tor hops, never closes it) or OFF (closes drawer); bare `/verbose` prints usage locally. `Ctrl+L` strictly hides/shows the drawer container while active; `Tab` focuses drawer in chat. |

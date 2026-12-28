@@ -197,6 +197,7 @@ Or skip straight past the menu with flags — handy for muscle memory or scripti
 .\veil.exe -v --listen                    # open split diagnostics drawer on launch (RAM-only; Ctrl+L hides/shows)
 .\veil.exe --license                      # show GNU GPLv3 license, redistribution terms & contact info
 .\veil.exe --warranty                     # show GPLv3 disclaimer of warranty & limitation of liability
+.\veil.exe --feedback                     # show bug report, feature idea & security disclosure channels
 .\veil.exe --support                      # show voluntary support & donation channels (Sponsors, XMR, BTC, Lightning)
 .\veil.exe --help                         # full flag & command reference
 ```
@@ -237,6 +238,7 @@ Address matching catches a mismatched `.onion` address automatically, but for a 
 | `/help` | Show the in-session command list |
 | `/clear [diag \| all]` | Clear the chat box locally (`diag` clears the `-v` diagnostics drawer, `all` clears both; sends no peer notification) |
 | `/license` | Display the GNU GPLv3 copyright, redistribution, contact, and NO WARRANTY notice locally |
+| `/feedback` | Display bug report, feature idea & private security disclosure channels locally (use Main Menu → **Feedback** for the guided builder) |
 | `/support` | Display voluntary support & donation channels (GitHub Sponsors, XMR, BTC, Lightning) locally |
 | `/sas`, `/verify` | Show the NATO SAS code & fingerprint for manual identity verification |
 | `/verbose on \| off` | Turn live verbose diagnostics on or off (`Ctrl+L` strictly hides/shows the drawer container while active; `Tab` focuses drawer to scroll) |
