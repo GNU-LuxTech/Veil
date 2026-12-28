@@ -6,6 +6,8 @@ package tui
 import (
 	"crypto/ed25519"
 	"fmt"
+	"os"
+	"runtime"
 	"strings"
 
 	"github.com/GNU-LuxTech/Veil/internal/diag"
@@ -14,6 +16,70 @@ import (
 	"github.com/cretz/bine/torutil"
 	torutil_ed25519 "github.com/cretz/bine/torutil/ed25519"
 )
+
+// emojiSupportFunc is swappable in unit tests to verify both full-color emoji
+// rendering and legacy-console Unicode fallback deterministically.
+var emojiSupportFunc = detectColorEmoji
+
+// detectColorEmoji reports whether the active terminal reliably renders
+// single-codepoint full-color emojis. On Windows, modern terminals (Windows Terminal,
+// VS Code, WezTerm, Alacritty, ConEmu, mintty/xterm) return true, while legacy
+// conhost.exe falls back to crisp 1-cell tinted Unicode glyphs.
+func detectColorEmoji() bool {
+	if strings.EqualFold(os.Getenv("VEIL_NO_EMOJI"), "1") || strings.EqualFold(os.Getenv("VEIL_NO_EMOJI"), "true") {
+		return false
+	}
+	term := strings.ToLower(strings.TrimSpace(os.Getenv("TERM")))
+	if term == "dumb" || term == "linux" {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		if os.Getenv("WT_SESSION") != "" ||
+			os.Getenv("TERM_PROGRAM") != "" ||
+			os.Getenv("ConEmuPID") != "" ||
+			os.Getenv("WEZTERM_EXECUTABLE") != "" ||
+			os.Getenv("ALACRITTY_LOG") != "" ||
+			os.Getenv("KITTY_WINDOW_ID") != "" ||
+			os.Getenv("ANSICON") != "" ||
+			strings.Contains(term, "xterm") ||
+			strings.Contains(term, "tmux") ||
+			strings.Contains(term, "screen") {
+			return true
+		}
+		return false
+	}
+	return true
+}
+
+type menuIconSpec struct {
+	emoji    string // Single-codepoint (no U+FE0F) 2-cell emoji for modern terminals
+	fallback string // Universal 1-cell glyph safe even in legacy Windows conhost.exe
+	color    string // ANSI/hex tint used for the monochrome fallback glyph
+}
+
+var mainMenuIcons = map[menuItem]menuIconSpec{
+	menuItem("Host a Chat (Listen)"):     {emoji: "💬", fallback: "●", color: "#9D7BFF"},
+	menuItem("Host a Room (Lobby)"):      {emoji: "👥", fallback: "◆", color: "51"},
+	menuItem("Join a Chat (Connect)"):    {emoji: "🔗", fallback: "→", color: "86"},
+	menuItem("Change Master Passphrase"): {emoji: "🔑", fallback: "■", color: "220"},
+	menuItem("License"):                  {emoji: "📜", fallback: "§", color: "75"},
+	menuItem("Feedback"):                 {emoji: "💡", fallback: "▲", color: "214"},
+	menuItem("Support Veil"):             {emoji: "💜", fallback: "♥", color: "205"},
+}
+
+func renderMenuItemIcon(item menuItem, useEmoji bool) string {
+	spec, ok := mainMenuIcons[item]
+	if !ok {
+		if useEmoji {
+			return "  "
+		}
+		return " "
+	}
+	if useEmoji {
+		return spec.emoji
+	}
+	return lipgloss.NewStyle().Foreground(lipgloss.Color(spec.color)).Render(spec.fallback)
+}
 
 // ownOnionAddress returns this node's v3 .onion address if an onion service or identity key is loaded.
 func (m *uiModel) ownOnionAddress() string {
@@ -97,7 +163,36 @@ func (m uiModel) renderPassphraseCard(title, stepBadge, prompt, footerHint strin
 
 func (m uiModel) renderMainMenuCard() string {
 	innerW := m.cardInnerWidth(mainMenuCardWidth)
-	body := m.list.View()
+	useEmoji := emojiSupportFunc()
+	selectedIdx := m.list.Index()
+
+	selectedBar := lipgloss.NewStyle().Foreground(lipgloss.Color("#6124DF")).Bold(true).Render("│")
+	selectedTitle := lipgloss.NewStyle().Foreground(lipgloss.Color("#FFFDF5")).Bold(true)
+	normalTitle := lipgloss.NewStyle().Foreground(lipgloss.Color("252"))
+	groupDivider := dividerStyle.Render(strings.Repeat("─", innerW))
+
+	items := m.list.Items()
+	rows := make([]string, 0, len(items)+1)
+	for idx, raw := range items {
+		mi, ok := raw.(menuItem)
+		if !ok {
+			continue
+		}
+		icon := renderMenuItemIcon(mi, useEmoji)
+		var line string
+		if idx == selectedIdx {
+			line = selectedBar + " " + icon + "  " + selectedTitle.Render(string(mi))
+		} else {
+			line = "  " + icon + "  " + normalTitle.Render(string(mi))
+		}
+		rows = append(rows, lipgloss.NewStyle().MaxWidth(innerW).Render(line))
+		// Subtle group divider separating Session actions (0..2) from Vault & Info (3..end).
+		if mi == menuItem("Join a Chat (Connect)") && idx < len(items)-1 {
+			rows = append(rows, groupDivider)
+		}
+	}
+
+	body := strings.Join(rows, "\n")
 	if m.menuStatusMsg != "" {
 		body += "\n\n" + lipgloss.NewStyle().Width(innerW).Render(m.menuStatusMsg)
 	}

@@ -295,3 +295,74 @@ func TestPreSessionCenteredCardsLayoutAndExactRowBudget(t *testing.T) {
 			"Save Contact", "Nickname:", "[Enter] save")
 	}
 }
+
+func TestMainMenuEmojisFallbackIconsAndGroupDivider(t *testing.T) {
+	origDetect := emojiSupportFunc
+	t.Cleanup(func() { emojiSupportFunc = origDetect })
+
+	// Every configured emoji must be a single non-FE0F codepoint; every fallback glyph must be 1 cell wide.
+	for item, spec := range mainMenuIcons {
+		if strings.ContainsRune(spec.emoji, '\ufe0f') {
+			t.Fatalf("menuItem %q emoji %q contains U+FE0F variation selector (causes terminal width drift)", item, spec.emoji)
+		}
+		if len([]rune(spec.emoji)) != 1 {
+			t.Fatalf("menuItem %q emoji %q must be a single rune, got %d", item, spec.emoji, len([]rune(spec.emoji)))
+		}
+		if len([]rune(spec.fallback)) != 1 {
+			t.Fatalf("menuItem %q fallback %q must be a single rune", item, spec.fallback)
+		}
+	}
+
+	for _, tc := range []struct {
+		name     string
+		useEmoji bool
+		wants    []string
+		forbids  []string
+	}{
+		{
+			name:     "modern-terminal-emojis",
+			useEmoji: true,
+			wants:    []string{"💬", "👥", "🔗", "🔑", "📜", "💡", "💜"},
+			forbids:  []string{"●  Host a Chat", "♥  Support Veil"},
+		},
+		{
+			name:     "legacy-console-fallback",
+			useEmoji: false,
+			wants:    []string{"●", "◆", "→", "■", "§", "▲", "♥"},
+			forbids:  []string{"💬", "👥", "🔗", "🔑", "📜", "💡", "💜"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			emojiSupportFunc = func() bool { return tc.useEmoji }
+			for _, size := range [][2]int{{80, 24}, {100, 28}, {120, 34}} {
+				w, h := size[0], size[1]
+				m := initialModel(map[string]vault.Contact{}, false)
+				m.state = StateMainMenu
+				m.menuStatusMsg = "✓ Vault ready"
+				updated, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+				m = updated.(uiModel)
+
+				view := m.View()
+				if rows := strings.Count(view, "\n") + 1; rows != h {
+					t.Fatalf("%s (%dx%d): rendered %d rows, want exact %d", tc.name, w, h, rows, h)
+				}
+				// Verify subtle group divider appears between "Join a Chat (Connect)" and "Change Master Passphrase".
+				joinIdx := strings.Index(view, "Join a Chat (Connect)")
+				passIdx := strings.Index(view, "Change Master Passphrase")
+				if joinIdx < 0 || passIdx < 0 || !strings.Contains(view[joinIdx:passIdx], "────") {
+					t.Fatalf("%s (%dx%d): expected subtle group divider between Session actions and Vault/Info:\n%s", tc.name, w, h, view)
+				}
+				for _, want := range tc.wants {
+					if !strings.Contains(view, want) {
+						t.Fatalf("%s (%dx%d): missing icon %q:\n%s", tc.name, w, h, want, view)
+					}
+				}
+				for _, forbid := range tc.forbids {
+					if strings.Contains(view, forbid) {
+						t.Fatalf("%s (%dx%d): unexpectedly rendered %q:\n%s", tc.name, w, h, forbid, view)
+					}
+				}
+			}
+		})
+	}
+}

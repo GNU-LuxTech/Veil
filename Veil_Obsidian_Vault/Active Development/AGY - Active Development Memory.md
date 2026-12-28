@@ -42,8 +42,21 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 3 days · 21 entries
-> > [!abstract]- `2026-12-28` · **7 entries**
+> [!example]- **Week 4** · 3 days · 22 entries
+> > [!abstract]- `2026-12-28` · **8 entries**
+> > > [!note]- `20:28` — Added Width-Safe Main Menu Emojis (with Legacy Console Fallback) & Subtle Group Divider
+> > > - **Category:** Polish / TUI
+> > > - **Summary:** Upgraded `StateMainMenu` rendering with single-codepoint width-safe full-color emojis (`💬`, `👥`, `🔗`, `🔑`, `📜`, `💡`, `💜`) on modern terminals (Windows Terminal, VS Code, WezTerm, Alacritty, ConEmu, mintty/xterm, macOS/Linux) with automatic fallback to universal 1-cell tinted glyphs (`●`, `◆`, `→`, `■`, `§`, `▲`, `♥`) on legacy Windows `conhost.exe`, `TERM=dumb|linux`, or `VEIL_NO_EMOJI=1`, plus a subtle horizontal divider separating Session actions from Vault & Info while keeping `m.list` selection indices unchanged.
+> > > - **Affected Files:**
+> > >   - `internal/tui/view.go` — Added `detectColorEmoji()` / `emojiSupportFunc`, `mainMenuIcons`, `renderMenuItemIcon()`, and grouped icon rendering inside `renderMainMenuCard()`.
+> > >   - `internal/tui/tui_layout_test.go` — Added `TestMainMenuEmojisFallbackIconsAndGroupDivider` asserting single-codepoint non-`U+FE0F` emojis, fallback rendering, divider placement, and exact row budgets across `80×24`, `100×28`, and `120×34`.
+> > >   - `Veil_Obsidian_Vault/Core Technical Specifications/TUI Architecture & Engineering Decisions.md` — Synced `StateMainMenu` description.
+> > > - **Verification:**
+> > >   - `go vet ./...` — Passed (`exit 0`).
+> > >   - `go test ./...` — Passed across all 10 internal packages including `TestMainMenuEmojisFallbackIconsAndGroupDivider`.
+> > >   - `go build -o veil.exe ./cmd/veil` & Linux `amd64` cross-compile — Both passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** TUI visual polish only; cryptography, Tor routing, and experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Live-check Main Menu in Windows Terminal and commit with `#40` on Mattia's approval.
 > > > [!note]- `20:13` — Implemented `#40` (`v1.0.0-Alpha.6`): Ephemeral Group Rooms & Lobby Architecture (Star Hub + Ed25519 Author Signatures)
 > > > - **Category:** Feature / Crypto / Protocol / Tor / TUI
 > > > - **Summary:** Built Ephemeral Group Rooms & Lobby (`2–8` participants) directly on Veil's Tor v3 Onion Service + padded AEAD transport stack. Upgraded post-handshake negotiation to authenticated padded AEAD `SessionHello`/`SessionDecision` (replacing raw `0x01`/`0x00` bytes and adding `VEIL-FULL-v1` zero-CPU rejection for full/locked rooms), introduced the acyclic `internal/room/` Star Hub & Guest Client with per-message Ed25519 author signatures (`VEIL-ROOM-MSG-v1` bound to `roomID || authorPub || joinEpoch || seq || len || body`), Host-signed monotonic rosters (`VEIL-ROOM-ROSTER-v1`), optional constant-time AEAD knock passcodes (`VEIL-ROOM-KNOCK-v1`), non-blocking buffered per-peer fan-out, guest-to-guest `VEIL-ID-FP-v1` identity fingerprints + TOFU contact matching, Main Menu `Host a Room (Lobby)` + Host Room Options modal (`Max Participants 2–8`, masked passcode), `StateRoomKnock` (16th TUI state), `--room`/`--max-peers` CLI flags, and full room moderation slash commands (`/who`, `/admit`, `/deny`, `/kick`, `/lock`, `/unlock`, `/sas [peer]`, `/add <peer> <nick>`, `/copy`, Option A `/send` guard).
