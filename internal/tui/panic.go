@@ -103,6 +103,10 @@ func wipeModelMemory(m *uiModel) {
 	m.joinStatusMsg = ""
 	m.copyStatusMsg = ""
 	m.supportStatusMsg = ""
+	m.feedbackErr = ""
+	m.feedbackStatusMsg = ""
+	m.feedbackConfirmURL = ""
+	m.feedbackConfirmLabel = ""
 	m.passphraseErr = ""
 	m.loadingMsg = ""
 	m.fatalError = ""
@@ -120,6 +124,8 @@ func wipeModelMemory(m *uiModel) {
 	m.textinput.SetValue("")
 	m.joinNickInput.SetValue("")
 	m.sasNickInput.SetValue("")
+	m.feedbackTitleInput.SetValue("")
+	m.feedbackBodyInput.Reset()
 	diag.Default.Wipe()
 
 	runtime.GC()

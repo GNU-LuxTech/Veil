@@ -471,6 +471,12 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.syncLicenseViewport()
 					m.licenseViewport.GotoTop()
 					return m, nil
+				} else if ok && i == "Feedback" {
+					m.menuStatusMsg = ""
+					m.resetFeedbackWizard()
+					m.state = StateFeedback
+					m.recalcLayout()
+					return m, nil
 				} else if ok && i == "Support Veil" {
 					m.menuStatusMsg = ""
 					m.supportStatusMsg = ""
@@ -1000,6 +1006,10 @@ func (m uiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
+
+	// ── GUIDED FEEDBACK WIZARD ──────────────────────────────────────────────────
+	case StateFeedback:
+		return m.updateFeedback(msg)
 
 	// ── FATAL ERROR ─────────────────────────────────────────────────────────────
 	case StateFatalError:

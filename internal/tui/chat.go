@@ -321,6 +321,7 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 			"  /clear             Clear the chat box locally (no peer notification)\n" +
 			"  /clear diag | all  Clear the -v diagnostics drawer, or both chat & diagnostics\n" +
 			"  /license           Display GNU GPLv3 copyright, redistribution & NO WARRANTY notice\n" +
+			"  /feedback          Display bug report, feature idea & private security disclosure channels\n" +
 			"  /support           Display voluntary support & donation channels locally\n" +
 			"  /sas               Display NATO Short Authentication String (SAS)\n" +
 			"  /verify            Display NATO SAS & fingerprint verification instructions\n" +
@@ -364,6 +365,12 @@ func (m *uiModel) handleSlashCommand(content string, tiCmd tea.Cmd) (bool, tea.C
 
 	if content == "/license" {
 		m.appendSystem(LicenseChatNotice())
+		m.refreshChatViewport()
+		return true, tiCmd
+	}
+
+	if content == "/feedback" {
+		m.appendSystem(FeedbackChatNotice())
 		m.refreshChatViewport()
 		return true, tiCmd
 	}

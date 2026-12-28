@@ -46,6 +46,7 @@ func main() {
 	canaryUpdate := flag.Bool("canary-update", false, "Update ~/.veil/canary.sha256 pin after verifying an upgraded release")
 	licenseFlag := flag.Bool("license", false, "Display GNU GPLv3 license, redistribution conditions, and contact info")
 	warrantyFlag := flag.Bool("warranty", false, "Display GPLv3 Section 15-16 disclaimer of warranty and limitation of liability")
+	feedbackFlag := flag.Bool("feedback", false, "Display bug report, feature idea, and private security disclosure channels")
 	supportFlag := flag.Bool("support", false, "Display voluntary donation channels to support Veil development")
 
 	flag.Usage = func() {
@@ -66,6 +67,7 @@ func main() {
 		fmt.Println("  -v                     Open split diagnostics drawer on launch (RAM-only; Ctrl+L hides/shows)")
 		fmt.Println("  --license              Show GNU GPLv3 license, redistribution terms & contact info")
 		fmt.Println("  --warranty             Show GPLv3 disclaimer of warranty & limitation of liability")
+		fmt.Println("  --feedback             Show bug report, feature idea & private security disclosure channels")
 		fmt.Println("  --support              Show voluntary donation options (GitHub Sponsors, XMR, BTC, Lightning)")
 		fmt.Println("  --help, -h             Show this help menu")
 		fmt.Println()
@@ -73,6 +75,7 @@ func main() {
 		fmt.Println("  /help                  Show in-session help menu")
 		fmt.Println("  /clear [diag | all]    Clear chat box locally ('diag' clears -v drawer, 'all' clears both)")
 		fmt.Println("  /license               Display GPLv3 copyright, redistribution & NO WARRANTY notice")
+		fmt.Println("  /feedback              Display bug report, feature idea & private security disclosure channels")
 		fmt.Println("  /support               Display voluntary support & donation channels locally")
 		fmt.Println("  /sas, /verify          Display NATO SAS verification code & fingerprint")
 		fmt.Println("  /verbose on | off      Turn live diagnostics drawer on or off (Ctrl+L hides/shows; Tab scrolls)")
@@ -97,6 +100,10 @@ func main() {
 	}
 	if *warrantyFlag {
 		fmt.Println(tui.WarrantyNotice())
+		os.Exit(0)
+	}
+	if *feedbackFlag {
+		fmt.Println(tui.FeedbackFullNotice())
 		os.Exit(0)
 	}
 	if *supportFlag {

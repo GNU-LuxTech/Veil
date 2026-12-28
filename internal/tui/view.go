@@ -357,6 +357,9 @@ func (m uiModel) View() string {
 			chatBoxStyle,
 		)
 
+	case StateFeedback:
+		return m.renderFeedbackCard()
+
 	case StateInputAddress:
 		return m.renderJoinCard()
 

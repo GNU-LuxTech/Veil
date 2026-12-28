@@ -56,6 +56,7 @@ const (
 	StateKeyMismatchWarning
 	StateLicense
 	StateSupport
+	StateFeedback
 )
 
 // ChatFocus tracks which framed container in StateChat currently owns keyboard input/scrolling.
@@ -216,6 +217,18 @@ type uiModel struct {
 	optAutoAccept bool
 	optBurner     bool
 
+	// Interactive Feedback Wizard (Main Menu -> Feedback)
+	feedbackStep         int
+	feedbackCat          FeedbackCategory
+	feedbackFocus        int
+	feedbackTitleInput   textinput.Model
+	feedbackBodyInput    textarea.Model
+	feedbackIncludeEnv   bool
+	feedbackErr          string
+	feedbackStatusMsg    string
+	feedbackConfirmURL   string
+	feedbackConfirmLabel string
+
 	// File transfer state
 	pendingOffer    *protocol.FileOfferPayload
 	sendingFilePath string
@@ -253,7 +266,7 @@ func buildMainMenuList(burner bool, w int) list.Model {
 	if !burner {
 		items = append(items, menuItem("Change Master Passphrase"))
 	}
-	items = append(items, menuItem("License"), menuItem("Support Veil"))
+	items = append(items, menuItem("License"), menuItem("Feedback"), menuItem("Support Veil"))
 	menuDelegate := list.NewDefaultDelegate()
 	menuDelegate.ShowDescription = false
 	menuDelegate.SetSpacing(0)
@@ -324,19 +337,37 @@ func initialModel(contacts map[string]vault.Contact, burner bool) uiModel {
 	sni.CharLimit = 32
 	sni.Width = 35
 
+	// Feedback Wizard Inputs
+	fti := textinput.New()
+	fti.Placeholder = "Short summary..."
+	fti.CharLimit = 120
+	fti.Width = 52
+
+	fbi := textarea.New()
+	fbi.Placeholder = "Describe what happened, steps to reproduce, or your idea..."
+	fbi.Prompt = ""
+	fbi.CharLimit = 4000
+	fbi.SetHeight(3)
+	fbi.SetWidth(56)
+	fbi.ShowLineNumbers = false
+	fbi.FocusedStyle.CursorLine = lipgloss.NewStyle()
+
 	return uiModel{
-		state:           StateMainMenu,
-		nextState:       StateMainMenu,
-		burnerMode:      burner,
-		splashPulseOn:   true,
-		contacts:        contacts,
-		passphraseInput: pi,
-		list:            l,
-		contactsList:    cl,
-		spinner:         s,
-		textinput:       ti,
-		joinNickInput:   ni,
-		sasNickInput:    sni,
+		state:              StateMainMenu,
+		nextState:          StateMainMenu,
+		burnerMode:         burner,
+		splashPulseOn:      true,
+		contacts:           contacts,
+		passphraseInput:    pi,
+		list:               l,
+		contactsList:       cl,
+		spinner:            s,
+		textinput:          ti,
+		joinNickInput:      ni,
+		sasNickInput:       sni,
+		feedbackTitleInput: fti,
+		feedbackBodyInput:  fbi,
+		feedbackIncludeEnv: true,
 		textarea:        ta,
 		viewport:        vp,
 		licenseViewport: lvp,

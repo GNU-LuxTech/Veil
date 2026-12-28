@@ -157,6 +157,7 @@ const (
 	mainMenuCardWidth       = 60
 	sessionOptionsCardWidth = 64
 	joinCardWidth           = 68
+	feedbackCardWidth       = 74
 )
 
 // cardOuterWidth clamps a preferred centered card width so it fits cleanly on narrow terminals.
@@ -311,6 +312,15 @@ func (m *uiModel) recalcLayout() {
 
 	joinNestedW := max(16, m.cardInnerWidth(joinCardWidth)-4)
 	m.textinput.Width = max(12, joinNestedW-3)
+
+	feedbackNestedW := max(16, m.cardInnerWidth(feedbackCardWidth)-4)
+	m.feedbackTitleInput.Width = max(12, feedbackNestedW-3)
+	m.feedbackBodyInput.SetWidth(feedbackNestedW)
+	if h <= 25 {
+		m.feedbackBodyInput.SetHeight(2)
+	} else {
+		m.feedbackBodyInput.SetHeight(3)
+	}
 
 	drawerOuterH := m.verboseDrawerOuterHeight()
 	// Chat Box (top) + Input Box (3 rows outer: 1 typing line + 2 borders) + Diagnostics Box (bottom).
