@@ -705,7 +705,7 @@ func (m uiModel) View() string {
 				"Fingerprint:    %s\n\n"+
 				"Proceed anyway? [y/N] (Session will be UNVERIFIED)",
 			name, m.peerAddress,
-			ErrorStyle.Render("⚠⚠⚠ WARNING: Peer identity does NOT match previously pinned key!"),
+			ErrorStyle.Render("⚠  ⚠  ⚠   WARNING: Peer identity does NOT match previously pinned key!   ⚠  ⚠  ⚠"),
 			name,
 			PromptStyle.Render(m.sasCode),
 			cmdStyle.Render(m.hexFingerprint),

@@ -260,7 +260,7 @@ func (m *uiModel) handleRoomJoined(msg roomJoinedMsg) tea.Cmd {
 		}
 		id := mem.OnionID()
 		if lbl, _, mismatch := m.roomPeerDisplay(id, mem.PubB64()); mismatch {
-			m.appendSystem(ErrorStyle.Render(fmt.Sprintf("⚠⚠⚠ TOFU KEY MISMATCH in room roster: %s (%s)!", lbl, shortOnion(id))))
+			m.appendSystem(ErrorStyle.Render(fmt.Sprintf("⚠  ⚠  ⚠   TOFU KEY MISMATCH in room roster: %s (%s)!   ⚠  ⚠  ⚠", lbl, shortOnion(id))))
 		}
 	}
 
@@ -283,7 +283,7 @@ func (m *uiModel) handleHubEvent(ev room.HubEvent) {
 		}
 		if ev.KeyMismatch {
 			m.appendSystem(ErrorStyle.Render(fmt.Sprintf(
-				"⚠⚠⚠ KEY MISMATCH on lobby request from %s (%s) — do NOT admit unless verified! (/deny %s or /admit %s)",
+				"⚠  ⚠  ⚠   KEY MISMATCH on lobby request from %s (%s) — do NOT admit unless verified! (/deny %s or /admit %s)   ⚠  ⚠  ⚠",
 				lbl, shortOnion(ev.PeerAddress), admitHint, admitHint,
 			)))
 		} else {
@@ -347,7 +347,7 @@ func (m *uiModel) handleClientEvent(ev room.ClientEvent) {
 		switch ev.RosterEvent {
 		case room.RosterJoined:
 			if mismatch {
-				m.appendSystem(ErrorStyle.Render(fmt.Sprintf("⚠⚠⚠ %s joined with a KEY MISMATCH (%s)!", lbl, shortOnion(ev.SubjectID))))
+				m.appendSystem(ErrorStyle.Render(fmt.Sprintf("⚠  ⚠  ⚠   %s joined with a KEY MISMATCH (%s)!   ⚠  ⚠  ⚠", lbl, shortOnion(ev.SubjectID))))
 			} else {
 				tag := ""
 				if verified {

@@ -154,7 +154,7 @@ func main() {
 	// Startup canary check (skipped in --burner-mode so zero disk files are touched).
 	if !*burnerMode {
 		if report, err := canary.VerifyOrPin(false, false); err != nil {
-			fmt.Println(tui.ErrorStyle.Render("⚠⚠⚠ CANARY ALERT: Veil executable or embedded tor.exe changed unexpectedly!"))
+			fmt.Println(tui.ErrorStyle.Render("⚠  ⚠  ⚠   CANARY ALERT: Veil executable or embedded tor.exe changed unexpectedly!   ⚠  ⚠  ⚠"))
 			fmt.Printf("  Executable:     %s\n", report.ExecPath)
 			fmt.Printf("  Pinned veil:    %s\n", report.PinnedVeil)
 			fmt.Printf("  Current veil:   %s\n", report.VeilSHA256)

@@ -42,8 +42,17 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
-> [!example]- **Week 4** · 3 days · 26 entries
-> > [!abstract]- `2026-12-28` · **12 entries**
+> [!example]- **Week 4** · 3 days · 27 entries
+> > [!abstract]- `2026-12-28` · **13 entries**
+> > > [!note]- `23:03` — Spaced Triple Alert Icons (`⚠  ⚠  ⚠`) Across Canary Alert & Key Mismatch Warnings
+> > > - **Category:** Polish / TUI
+> > > - **Summary:** Fixed visually overlapping `⚠⚠⚠` glyphs in Windows Terminal on the startup Canary alert (`cmd/veil/main.go`) and key-mismatch warnings (`internal/tui/view.go`, `internal/tui/room.go`) by spacing each `⚠` icon (`⚠  ⚠  ⚠`), padding between the icons and message text, and mirroring `⚠  ⚠  ⚠` symmetrically at the end of the banner.
+> > > - **Affected Files:**
+> > >   - `cmd/veil/main.go`, `internal/tui/view.go`, `internal/tui/room.go` — Updated triple-warning banners to symmetric `⚠  ⚠  ⚠   ...   ⚠  ⚠  ⚠` spacing.
+> > > - **Verification:**
+> > >   - `go vet ./...`, `go test ./...` (all 11 packages), `go build -o veil.exe ./cmd/veil`, and Linux `amd64` cross-compile — All passed (`exit 0`).
+> > > - **Security / Disclaimer Impact:** Visual formatting only; canary verification, cryptography, and experimental/unaudited disclaimer unchanged.
+> > > - **Follow-Ups:** Live-check Canary alert spacing in `.\veil.exe` and commit locally or push on Mattia's approval.
 > > > [!note]- `22:28` — Added Passphrase-Locked `F10` Privacy Curtain & Passive Capture-Software Notice (`internal/screen`)
 > > > - **Category:** Feature / OPSEC / TUI
 > > > - **Summary:** Added an instant `F10` Privacy Curtain lock (`72`-col card) across active session screens (`StateLoading`, `StatePrompt`, `StateKeyMismatchWarning`, `StateRoomKnock`, `StateChat`) that hides all peer/chat/diagnostic details behind a centered card while keeping Tor connected and incoming messages buffered in RAM: vault-backed sessions require master passphrase verification via Argon2id `vault.Unlock()` + constant-time `rootKey` comparison (zero passphrase cached in RAM; `F10` cannot bypass; `3` failed non-empty attempts trigger silent `executePanic()` RAM/Tor/clipboard/scrollback wipe while preserving encrypted `~/.veil/`), while global `--burner-mode` falls back cleanly to instant `F10` hide/resume, with `F12` panic & `Ctrl+C` always live. Also added the new `internal/screen/` package using read-only Win32 `CreateToolhelp32Snapshot` (zero admin rights, zero injection, non-Windows stub) to run a one-shot passive check upon entering any 1:1 chat or group room and surface a bulleted amber `Notice` box when known capture, overlay (Discord, Xbox Game Bar, NVIDIA Overlay, AMD ReLive), screen-sharing, or remote-desktop tools are running.
