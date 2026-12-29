@@ -123,7 +123,7 @@ Veil_App/
     │       ├── v1.0.0-alpha.5.md
     │       └── v1.0.0-alpha.6.md
     └── AGY Governance & Engineering Log/
-        ├── AGY - Instructions.md           # Rules 1–11 scoped strictly to GNU-LuxTech/Veil
+        ├── AGY - Instructions.md           # Rules 1–12 scoped strictly to GNU-LuxTech/Veil
         └── AGY - Memory.md                 # 5-tier vault & governance work log
 ```
 
@@ -262,7 +262,7 @@ Veil is **open-source / publicly auditable under GNU GPLv3** ([[LICENSE]]) so an
 - [[v1.0.0-alpha.6]] — Ephemeral Group Rooms & Lobby Architecture (`#40`), AEAD `SessionHello`/`SessionDecision`, passphrase-locked `F10` Privacy Curtain (`5m` auto-lock + 3-try silent `/panic`), passive Windows capture-software notice (`internal/screen`), framed purple `/send` cards, live-resize chat & system boxes, Main Menu emojis/fallback, `/exit`, `/bell`, and inline `/` completion (`#41`).
 
 ### `AGY Governance & Engineering Log/`
-- [[AGY - Instructions]] — Active Rules 1–11, note template, and dual-log routing specification.
+- [[AGY - Instructions]] — Active Rules 1–12, note template, and dual-log routing specification.
 - [[AGY - Memory]] — Reverse-chronological log of vault, governance, and documentation work.
 
 ---

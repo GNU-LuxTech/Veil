@@ -93,6 +93,18 @@ Paste the generated PGP-aware stub (linking back to the canonical changelog page
 
 *(Users can also run `.\veil.exe --canary-verify` locally once Milestone 4 lands to pin and verify their local binary and extracted `tor.exe`.)*
 
+### Step E — Release Promo Videos & YouTube Private Drafts (`../Veil_Promo/`, Rule 12)
+Once Step D is live, AGY proactively asks whether to generate a release promo video (`35–45s` dedicated release video, flagship promo refresh, or skip):
+1. **Draft & Approve Script:** Author the release script from `content/changelog/<slug>.md` and get Mattia's explicit approval before spending ElevenLabs credits.
+2. **Generate Voiceover (Mattia's Terminal via KeePassXC) & Render:**
+   ```powershell
+   cd ..\Veil_Promo
+   npm run kp:elevenlabs          # run in YOUR terminal: KeePassXC -> RAM env var -> synced audio + captions
+   npm run render:all             # exports 16:9 MP4, 9:16 MP4 & 1280x720 thumbnail PNG
+   ```
+3. **Approve Metadata & Upload Private Drafts (Mattia's Terminal via KeePassXC):** AGY drafts the YouTube title, description, chapters, and tags, runs `npm run upload:youtube:dry` (no secrets), waits for approval, and hands Mattia `npm run kp:youtube` to execute in his own terminal — uploading **both** `16:9` (with custom thumbnail) and `9:16` (`#Shorts`) strictly as **`private`** drafts using KeePassXC RAM-only OAuth credentials (refresh tokens are automatically re-encrypted back into KeePassXC).
+4. **Manual Flip & Optional Link:** Mattia reviews and clicks **Public** in YouTube Studio; optionally add a plain outbound YouTube link (no tracking `<iframe>`) to the `Veil_Website` changelog page. Log the promo in [[AGY - Memory]].
+
 ---
 
 ## 4. Compatibility Policy & Versioning

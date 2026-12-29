@@ -35,6 +35,29 @@ Entries follow the 5-tier reverse-chronological hierarchy defined in [[AGY - Ins
 
 ### 2026
 #### December
+> [!example]- **Week 5** · 1 day · 2 entries
+> > [!abstract]- `2026-12-29` · **2 entries**
+> > > [!note]- `19:50` — Upgraded Rule 12 & `Veil_Promo` to Zero-Plaintext KeePassXC RAM Secret Injection (`v2`)
+> > > - **Category:** Governance / Security / Release Engineering
+> > > - **Summary:** Eliminated plaintext API key / OAuth files from the release promo workflow by upgrading `Veil_Promo` scripts (`generate_elevenlabs_vo.py`, `upload_youtube.py`) to read credentials strictly from RAM environment variables injected via `scripts/run-with-keepass.ps1` (`keepassxc-cli.exe` with masked master-password prompt, encrypted `youtube_token.json` round-trip back into `Veil/YouTube`, and `finally` memory/temp-file wiping), amended **Rule 12** (`v2` per Rule 3) and **Step E** in [[CI-CD & Release Pipeline]], and strengthened `.agents/rules/veil-core.md` and `veil-release.md` so AGY never touches `.kdbx` vaults and hands Mattia `npm run kp:*` commands for his own terminal.
+> > > - **Affected Notes / Files:**
+> > >   - `AGY Governance & Engineering Log/AGY - Instructions.md` — Amended Rule 12 to `v2` (`updated -> 2026-12-29 19:50`) with cascading `Version History` callout (Rule 3).
+> > >   - `Core Technical Specifications/CI-CD & Release Pipeline.md` — Updated Step E runbook to human-run `npm run kp:elevenlabs` and `npm run kp:youtube`.
+> > >   - `../.agents/rules/veil-core.md` & `veil-release.md` — Added explicit KeePassXC AI-isolation guardrail forbidding AGY from reading `.kdbx`/keyfiles or executing secret-bearing `npm run kp:*` commands.
+> > >   - `../Veil_Promo/` — Added `scripts/run-with-keepass.ps1`, upgraded `generate_elevenlabs_vo.py` & `upload_youtube.py` to RAM-only env vars, added `npm run kp:*` scripts, `*.kdbx`/`*.keyx` `.gitignore` guards, and updated `README.md`.
+> > > - **Verification:** Verified Python `py_compile`, PowerShell parser AST check on `run-with-keepass.ps1`, non-secret dry-runs (`voiceover:elevenlabs:dry`, `upload:youtube:dry`), Rule 3 version history, exact Week 5 (`1 day · 2 entries`) and `2026-12-29` (`2 entries`) counters, and zero mutating Git commands run (Rule 8).
+> > > - **Follow-Ups:** Mattia tests `npm run kp:elevenlabs:dry` and `npm run kp:youtube:auth` in his own terminal; commit `Veil_App` governance updates and initialize `Veil_Promo` private Git repo on approval.
+> > > [!note]- `05:00` — Added Rule 12 (Release Promo Videos & YouTube Draft Publishing), Step E & Workspace Rule
+> > > - **Category:** Governance / Release Engineering / Documentation
+> > > - **Summary:** Added **Rule 12** (`Release Promo Videos, Automated ElevenLabs Sync & YouTube Draft Publishing`) to [[AGY - Instructions]], added **Step E** to [[CI-CD & Release Pipeline]], updated `Rules 1–12` references in [[Project Summary]], and created the auto-loaded workspace rule `.agents/rules/veil-release.md` alongside the new sibling private Remotion studio `Veil_Promo/` (with ElevenLabs API + `F:\Softwares\faster-whisper\` alignment, custom `1280×720` thumbnail, and YouTube Data API v3 Private-draft uploader using credentials isolated strictly in `%USERPROFILE%\.veil-promo\`).
+> > > - **Affected Notes / Files:**
+> > >   - `AGY Governance & Engineering Log/AGY - Instructions.md` — Added Rule 12 (`2026-12-29 05:00 by Mattia`).
+> > >   - `Core Technical Specifications/CI-CD & Release Pipeline.md` — Added Step E (post-release promo prompt, ElevenLabs/Remotion render, and Private YouTube draft upload runbook).
+> > >   - `Master Hubs & Overview/Project Summary.md` — Synced `Rules 1–12` references in Section 2 and Section 5.
+> > >   - `../.agents/rules/` *(new, workspace root)* — Auto-loaded Antigravity router rules (`veil-core.md` `always_on`; `veil-app.md`, `veil-website.md`, `veil-release.md` `model_decision`) pointing to canonical Obsidian `AGY - Instructions.md` hubs and zero-secrets boundaries.
+> > >   - `../Veil_Promo/` *(new, separate private repo)* — Created flagship `16:9`/`9:16` Remotion promo studio, ElevenLabs API sync, `1280×720` thumbnail composition, and YouTube Data API v3 draft uploader.
+> > > - **Verification:** Verified Rule 1–7 formatting, exact Week 5 (`1 day · 1 entry`) and `2026-12-29` (`1 entry`) counters, zero broken `[[WikiLinks]]`, zero credentials inside any repository, and zero mutating Git commands run (Rule 8).
+> > > - **Follow-Ups:** Configure `%USERPROFILE%\.veil-promo\elevenlabs.json` and `youtube_client_secret.json` when ready; initialize private Git remote for `Veil_Promo/` and commit `Veil_App` governance updates upon Mattia's consent.
 > [!example]- **Week 4** · 4 days · 20 entries
 > > [!abstract]- `2026-12-28` · **7 entries**
 > > > [!note]- `23:52` — Prepared `v1.0.0-Alpha.6` Release, `Veil_Website` Changelog + Widget & Vault Promotion
